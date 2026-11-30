@@ -1206,7 +1206,7 @@
   (with cmd (key-press-command (string-append "complete " key))
     (cond (cmd (cmd))
           ((key-press-complete key) (noop))
-          (else (key-press key)))))
+          (else (former key time)))))
 
 (tm-define (keyboard-press key time)
   (:mode remote-control-mode?)

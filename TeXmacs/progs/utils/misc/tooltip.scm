@@ -66,6 +66,13 @@
     (alt-window-delete win)
     (tooltip-reset id)))
 
+(define (tooltip-unmap-others id type)
+  (for (oid (tooltip-ids))
+    (when (and (!= oid id)
+               (or (== type "keyboard")
+                   (!= (cAr (tooltip-settings oid)) "keyboard")))
+      (tooltip-unmap oid))))
+
 (define (tooltip-map wid x y id settings)
   (set! x (quotient x 256))
   (set! y (quotient y 256))
@@ -84,7 +91,7 @@
     ;;(display* "Schedule unmap " id " -> " (tooltip-win id) "\n")
     (delayed
       (:pause 250)
-      (when (tooltip-unmap? id)
+      (when (and (== (tooltip-win id) win) (tooltip-unmap? id))
         (tooltip-unmap id)))))
 
 (tm-define (keyboard-press key time)
@@ -227,7 +234,9 @@
                 (and (>= mx (- x1 d)) (<= mx (+ x2 d))
                      (>= my (- y1 d)) (<= my (+ y2 d))))
         (if (and id (assoc-ref tooltips id))
-            (tooltip-confirm id settings)
+            (begin
+              (tooltip-unmap-others id type)
+              (tooltip-confirm id settings))
             (and-let* ((wx (get-window-x))
                        (wy (get-window-y))
                        (packs (get-style-list))
@@ -247,6 +256,7 @@
                        (ssz (get-screen-size))
                        (pos (tooltip-position x1 y1 x2 y2 wx wy
                                               bsz ssz mpos ha va type)))
+              (tooltip-unmap-others id type)
               (tooltip-map w
                            (car pos)
                            (cadr pos)
