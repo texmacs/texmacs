@@ -269,59 +269,81 @@ struct abstract_struct {
   { if ((R)!=NULL && 0==--((R)->ref_count)) { tm_delete (R); R=NULL;} }
 
 // concrete
-#define CONCRETE(PTR)               \
-  PTR##_rep *rep;                   \
-public:                             \
-  inline PTR (const PTR&);          \
-  inline ~PTR ();                   \
-  inline PTR##_rep* operator -> (); \
-  inline PTR& operator = (PTR x)
+#define CONCRETE(PTR)                     \
+  PTR##_rep *rep;                         \
+public:                                   \
+  inline PTR (const PTR&);                \
+  inline ~PTR ();                         \
+  inline PTR##_rep* operator -> () const; \
+  inline PTR& operator = (const PTR& x);  \
+  inline PTR& operator = (PTR&& x) noexcept
 #define CONCRETE_CODE(PTR)                       \
   inline PTR::PTR (const PTR& x):                \
     rep(x.rep) { INC_COUNT (this->rep); }        \
   inline PTR::~PTR () { DEC_COUNT (this->rep); } \
-  inline PTR##_rep* PTR::operator -> () {        \
+  inline PTR##_rep* PTR::operator -> () const {  \
     return rep; }                                \
-  inline PTR& PTR::operator = (PTR x) {          \
-    INC_COUNT (x.rep); DEC_COUNT (this->rep);    \
-    this->rep=x.rep; return *this; }
+  inline PTR& PTR::operator = (const PTR& x) {   \
+    PTR##_rep* new_rep= x.rep;                   \
+    PTR##_rep* old_rep= this->rep;               \
+    INC_COUNT (new_rep); this->rep= new_rep;     \
+    DEC_COUNT (old_rep); return *this; }             \
+  inline PTR& PTR::operator = (PTR&& x) noexcept { \
+    PTR##_rep* tmp= this->rep;                   \
+    this->rep= x.rep; x.rep= tmp;                \
+    return *this; }
 
 // definition for 1 parameter template classes
-#define CONCRETE_TEMPLATE(PTR,T)      \
-  PTR##_rep<T> *rep;                  \
-public:                               \
-  inline PTR (const PTR<T>&);         \
-  inline ~PTR ();                     \
-  inline PTR##_rep<T>* operator -> (); \
-  inline PTR<T>& operator = (PTR<T> x)
+#define CONCRETE_TEMPLATE(PTR,T)               \
+  PTR##_rep<T> *rep;                           \
+public:                                        \
+  inline PTR (const PTR<T>&);                  \
+  inline ~PTR ();                              \
+  inline PTR##_rep<T>* operator -> () const;   \
+  inline PTR<T>& operator = (const PTR<T>& x); \
+  inline PTR<T>& operator = (PTR<T>&& x) noexcept
 #define CONCRETE_TEMPLATE_CODE(PTR,TT,T)                          \
   template<TT T> inline PTR<T>::PTR (const PTR<T>& x):            \
     rep(x.rep) { INC_COUNT (this->rep); }                         \
   template<TT T> inline PTR<T>::~PTR() { DEC_COUNT (this->rep); } \
-  template<TT T> inline PTR##_rep<T>* PTR<T>::operator -> () {    \
+  template<TT T> inline PTR##_rep<T>* PTR<T>::operator -> () const { \
     return this->rep; }                                           \
-  template<TT T> inline PTR<T>& PTR<T>::operator = (PTR<T> x) {   \
-    INC_COUNT (x.rep); DEC_COUNT (this->rep);                     \
-    this->rep=x.rep; return *this; }
+  template<TT T> inline PTR<T>& PTR<T>::operator = (const PTR<T>& x) { \
+    PTR##_rep<T>* new_rep= x.rep;                                 \
+    PTR##_rep<T>* old_rep= this->rep;                             \
+    INC_COUNT (new_rep); this->rep= new_rep;                      \
+    DEC_COUNT (old_rep); return *this; }                              \
+  template<TT T> inline PTR<T>& PTR<T>::operator = (PTR<T>&& x) noexcept { \
+    PTR##_rep<T>* tmp= this->rep;                                 \
+    this->rep= x.rep; x.rep= tmp;                                 \
+    return *this; }
 
 // definition for 2 parameter template classes
-#define CONCRETE_TEMPLATE_2(PTR,T1,T2)     \
-  PTR##_rep<T1,T2> *rep;                   \
-public:                                    \
-  inline PTR (const PTR<T1,T2>&);          \
-  inline ~PTR ();                          \
-  inline PTR##_rep<T1,T2>* operator -> (); \
-  inline PTR<T1,T2>& operator = (PTR<T1,T2> x)
+#define CONCRETE_TEMPLATE_2(PTR,T1,T2)                \
+  PTR##_rep<T1,T2> *rep;                            \
+public:                                             \
+  inline PTR (const PTR<T1,T2>&);                   \
+  inline ~PTR ();                                   \
+  inline PTR##_rep<T1,T2>* operator -> () const;    \
+  inline PTR<T1,T2>& operator = (const PTR<T1,T2>& x); \
+  inline PTR<T1,T2>& operator = (PTR<T1,T2>&& x) noexcept
 #define CONCRETE_TEMPLATE_2_CODE(PTR,TT1,T1,TT2,T2)                           \
   template<TT1 T1,TT2 T2> inline PTR<T1,T2>::PTR (const PTR<T1,T2>& x):       \
     rep(x.rep) { INC_COUNT (this->rep); }                                     \
   template<TT1 T1,TT2 T2> inline PTR<T1,T2>::~PTR () { DEC_COUNT(this->rep);} \
-  template<TT1 T1,TT2 T2> inline PTR##_rep<T1,T2>* PTR<T1,T2>::operator -> () \
+  template<TT1 T1,TT2 T2> inline PTR##_rep<T1,T2>* PTR<T1,T2>::operator -> () const \
     { return this->rep; }                                                     \
   template <TT1 T1,TT2 T2>                                                    \
-  inline PTR<T1,T2>& PTR<T1,T2>::operator = (PTR<T1,T2> x) {                  \
-    INC_COUNT (x.rep); DEC_COUNT (this->rep);                                 \
-    this->rep=x.rep; return *this; }
+  inline PTR<T1,T2>& PTR<T1,T2>::operator = (const PTR<T1,T2>& x) {           \
+    PTR##_rep<T1,T2>* new_rep= x.rep;                                         \
+    PTR##_rep<T1,T2>* old_rep= this->rep;                                     \
+    INC_COUNT (new_rep); this->rep= new_rep;                                  \
+    DEC_COUNT (old_rep); return *this; }                                          \
+  template <TT1 T1,TT2 T2>                                                    \
+  inline PTR<T1,T2>& PTR<T1,T2>::operator = (PTR<T1,T2>&& x) noexcept {       \
+    PTR##_rep<T1,T2>* tmp= this->rep;                                         \
+    this->rep= x.rep; x.rep= tmp;                                             \
+    return *this; }
 // end concrete
 
 // abstract
@@ -354,11 +376,17 @@ public:                                    \
   inline PTR::PTR (const PTR& x):                       \
     rep(x.rep) { INC_COUNT_NULL (this->rep); }          \
   inline PTR::~PTR() { DEC_COUNT_NULL (this->rep); }    \
-  inline PTR##_rep* PTR::operator -> () {               \
+  inline PTR##_rep* PTR::operator -> () const {         \
     return this->rep; }                                 \
-  inline PTR& PTR::operator = (PTR x) {                 \
-    INC_COUNT_NULL (x.rep); DEC_COUNT_NULL (this->rep); \
-    this->rep=x.rep; return *this; }                    \
+  inline PTR& PTR::operator = (const PTR& x) {          \
+    PTR##_rep* new_rep= x.rep;                          \
+    PTR##_rep* old_rep= this->rep;                      \
+    INC_COUNT_NULL (new_rep); this->rep= new_rep;       \
+    DEC_COUNT_NULL (old_rep); return *this; }                    \
+  inline PTR& PTR::operator = (PTR&& x) noexcept {      \
+    PTR##_rep* tmp= this->rep;                          \
+    this->rep= x.rep; x.rep= tmp;                       \
+    return *this; }                                     \
   inline bool is_nil (PTR x) { return x.rep==NULL; }
 #define CONCRETE_NULL_TEMPLATE(PTR,T) \
   CONCRETE_TEMPLATE(PTR,T);           \
@@ -369,11 +397,17 @@ public:                                    \
   template<TT T> inline PTR<T>::PTR (const PTR<T>& x):                  \
     rep(x.rep) { INC_COUNT_NULL (this->rep); }                          \
   template<TT T> inline PTR<T>::~PTR () { DEC_COUNT_NULL (this->rep); } \
-  template<TT T> inline PTR##_rep<T>* PTR<T>::operator -> () {          \
+  template<TT T> inline PTR##_rep<T>* PTR<T>::operator -> () const {    \
     return this->rep; }                                                 \
-  template<TT T> inline PTR<T>& PTR<T>::operator = (PTR<T> x) {         \
-    INC_COUNT_NULL (x.rep); DEC_COUNT_NULL (this->rep);                 \
-    this->rep=x.rep; return *this; }                                    \
+  template<TT T> inline PTR<T>& PTR<T>::operator = (const PTR<T>& x) {  \
+    PTR##_rep<T>* new_rep= x.rep;                                       \
+    PTR##_rep<T>* old_rep= this->rep;                                   \
+    INC_COUNT_NULL (new_rep); this->rep= new_rep;                       \
+    DEC_COUNT_NULL (old_rep); return *this; }                                    \
+  template<TT T> inline PTR<T>& PTR<T>::operator = (PTR<T>&& x) noexcept { \
+    PTR##_rep<T>* tmp= this->rep;                                       \
+    this->rep= x.rep; x.rep= tmp;                                       \
+    return *this; }                                                     \
   template<TT T> inline bool is_nil (PTR<T> x) { return x.rep==NULL; }
 
 #define CONCRETE_NULL_TEMPLATE_2(PTR,T1,T2) \
@@ -386,13 +420,20 @@ public:                                    \
     rep(x.rep) { INC_COUNT_NULL (this->rep); }                            \
   template<TT1 T1, TT2 T2> inline PTR<T1,T2>::~PTR () {                   \
     DEC_COUNT_NULL (this->rep); }                                         \
-  template<TT1 T1, TT2 T2> PTR##_rep<T1,T2>* PTR<T1,T2>::operator -> () { \
+  template<TT1 T1, TT2 T2> inline PTR##_rep<T1,T2>* PTR<T1,T2>::operator -> () const { \
     return this->rep; }                                                   \
   template<TT1 T1, TT2 T2>                                                \
-  inline PTR<T1,T2>& PTR<T1,T2>::operator = (PTR<T1,T2> x) {              \
-    INC_COUNT_NULL (x.rep); DEC_COUNT_NULL (this->rep);                   \
-    this->rep=x.rep; return *this; }                                      \
-  template<TT1 T1, TT2 T2> inline bool is_nil (PTR<T1,T2> x) {               \
+  inline PTR<T1,T2>& PTR<T1,T2>::operator = (const PTR<T1,T2>& x) {       \
+    PTR##_rep<T1,T2>* new_rep= x.rep;                                     \
+    PTR##_rep<T1,T2>* old_rep= this->rep;                                 \
+    INC_COUNT_NULL (new_rep); this->rep= new_rep;                         \
+    DEC_COUNT_NULL (old_rep); return *this; }                                      \
+  template<TT1 T1, TT2 T2>                                                \
+  inline PTR<T1,T2>& PTR<T1,T2>::operator = (PTR<T1,T2>&& x) noexcept {   \
+    PTR##_rep<T1,T2>* tmp= this->rep;                                     \
+    this->rep= x.rep; x.rep= tmp;                                         \
+    return *this; }                                                       \
+  template<TT1 T1, TT2 T2> inline bool is_nil (PTR<T1,T2> x) {            \
     return x.rep==NULL; }
 // end concrete_null
 
