@@ -162,6 +162,8 @@ if [[[ "0$QT_MAJOR" -ge 6 ]]]; then
   esac
 fi
 
+TM_CHARCONV
+
 CPPFLAGS="$CPPFLAGS -include config.h"
 
 #--------------------------------------------------------------------

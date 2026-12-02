@@ -57,6 +57,12 @@
 /* Guile version */
 #undef GUILE_VERSION
 
+/* Define to 1 if C++17 floating-point <charconv> is available. */
+#undef HAS_FLOAT_CHARCONV
+
+/* Define to 1 if C++17 integer <charconv> is available. */
+#undef HAS_INT_CHARCONV
+
 /* Define to 1 if the system has the type 'FILE'. */
 #undef HAVE_FILE
 

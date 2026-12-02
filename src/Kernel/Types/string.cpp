@@ -14,36 +14,35 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#if defined(HAS_INT_CHARCONV) || defined(HAS_FLOAT_CHARCONV)
+#include <charconv>
+#endif
 
 /******************************************************************************
 * Low level routines and constructors
 ******************************************************************************/
 
-static inline int
-round_length (int n) {
-  n=(n+3)&(0xfffffffc);
-  if (n<24) return n;
-  int i=32;
-  while (n>i) i<<=1;
-  return i;
-}
-
-string_rep::string_rep (int n2):
-  n(n2), a ((n==0)?((char*) NULL):tm_new_array<char> (round_length(n))) {}
-
 void
 string_rep::resize (int m) {
-  int nn= round_length (n);
-  int mm= round_length (m);
-  if (mm != nn) {
-    if (mm != 0) {
-      int i, k= (m<n? m: n);
-      char* b= tm_new_array<char> (mm);
-      for (i=0; i<k; i++) b[i]= a[i];
-      if (nn != 0) tm_delete_array (a);
+  bool old_heap= (a != sbo);
+  if (m <= SBO_CAP) {
+    if (old_heap) {
+      int old_cap= string_round_length (n);
+      if (m > 0) memcpy (sbo, a, m);
+      string_raw_free (a, old_cap);
+      a= sbo;
+    }
+  }
+  else {
+    int new_cap= string_round_length (m);
+    int old_cap= old_heap ? string_round_length (n) : 0;
+    if (!old_heap || new_cap != old_cap) {
+      char* b= string_raw_alloc (new_cap);
+      int k= (m < n ? m : n);
+      if (k > 0) memcpy (b, a, k);
+      if (old_heap) string_raw_free (a, old_cap);
       a= b;
     }
-    else if (nn != 0) tm_delete_array (a);
   }
   n= m;
 }
@@ -55,22 +54,18 @@ string::string (char c) {
 
 string::string (char c, int n) {
   rep= tm_new<string_rep> (n);
-  for (int i=0; i<n; i++)
-    rep->a[i]=c;
+  if (n > 0) memset (rep->a, c, n);
 }
 
 string::string (const char* a) {
-  int i, n=strlen(a);
+  int n=strlen(a);
   rep= tm_new<string_rep> (n);
-  for (i=0; i<n; i++)
-    rep->a[i]=a[i];
+  if (n > 0) memcpy (rep->a, a, n);
 }
 
 string::string (const char* a, int n) {
-  int i;
   rep= tm_new<string_rep> (n);
-  for (i=0; i<n; i++)
-    rep->a[i]=a[i];
+  if (n > 0) memcpy (rep->a, a, n);
 }
 
 /******************************************************************************
@@ -78,9 +73,9 @@ string::string (const char* a, int n) {
 ******************************************************************************/
 
 bool
-string::operator == (const char* s) {
+string::operator == (const char* s) const {
   int i, n= rep->n;
-  char* S= rep->a;
+  const char* S= rep->a;
   for (i=0; i<n; i++) {
     if (s[i]!=S[i]) return false;
     if (s[i]=='\0') return false;
@@ -89,51 +84,40 @@ string::operator == (const char* s) {
 }
 
 bool
-string::operator != (const char* s) {
-  int i, n= rep->n;
-  char* S= rep->a;
-  for (i=0; i<n; i++) {
-    if (s[i]!=S[i]) return true;
-    if (s[i]=='\0') return true;
-  }
-  return (s[i]!='\0');
+string::operator != (const char* s) const {
+  return !(*this == s);
 }
 
 bool
-string::operator == (string a) {
-  int i;
+string::operator == (const string& a) const {
+  if (rep == a.rep) return true;
   if (rep->n!=a->n) return false;
-  for (i=0; i<rep->n; i++)
-    if (rep->a[i]!=a->a[i]) return false;
-  return true;
+  return rep->n == 0 || memcmp (rep->a, a->a, rep->n) == 0;
 }
 
 bool
-string::operator != (string a) {
-  int i;
-  if (rep->n!=a->n) return true;
-  for (i=0; i<rep->n; i++)
-    if (rep->a[i]!=a->a[i]) return true;
-  return false;
+string::operator != (const string& a) const {
+  return !(*this == a);
 }
 
 string
-string::operator () (int begin, int end) {
+string::operator () (int begin, int end) const {
   if (end <= begin) return string();
 
-  int i;
   begin = max(min(rep->n, begin), 0);
   end = max(min(rep->n, end), 0);
-  string r (end-begin);
-  for (i=begin; i<end; i++) r[i-begin]=rep->a[i];
+  int len= end - begin;
+  if (len <= 0) return string();
+  string r (len);
+  memcpy (r->a, rep->a + begin, len);
   return r;
 }
 
 string
-copy (string s) {
-  int i, n=N(s);
+copy (const string& s) {
+  int n=N(s);
   string r (n);
-  for (i=0; i<n; i++) r[i]=s[i];
+  if (n > 0) memcpy (&r[0], &s[0], n);
   return r;
 }
 
@@ -145,66 +129,86 @@ operator << (string& a, char x) {
 }
 
 string&
-operator << (string& a, string b) {
-  int i, k1= N(a), k2=N(b);
+operator << (string& a, const string& b) {
+  int k1= N(a), k2=N(b);
   a->resize (k1+k2);
-  for (i=0; i<k2; i++) a[i+k1]= b[i];
+  if (k2 > 0) memcpy (&a[k1], &b[0], k2);
   return a;
 }
 
 string
-operator * (string a, string b) {
-  int i, n1=N(a), n2=N(b);
+operator * (const string& a, const string& b) {
+  int n1=N(a), n2=N(b);
   string c(n1+n2);
-  for (i=0; i<n1; i++) c[i]=a[i];
-  for (i=0; i<n2; i++) c[i+n1]=b[i];
+  if (n1 > 0) memcpy (&c[0], &a[0], n1);
+  if (n2 > 0) memcpy (&c[n1], &b[0], n2);
   return c;
 }
 
 string
-operator * (const char* a, string b) {
-  return string (a) * b;
+operator * (const char* a, const string& b) {
+  int n1= strlen(a), n2= N(b);
+  string c(n1+n2);
+  if (n1 > 0) memcpy (&c[0], a, n1);
+  if (n2 > 0) memcpy (&c[n1], &b[0], n2);
+  return c;
 }
 
 string
-operator * (string a, const char* b) {
-  return a * string (b);
+operator * (const string& a, const char* b) {
+  int n1= N(a), n2= strlen(b);
+  string c(n1+n2);
+  if (n1 > 0) memcpy (&c[0], &a[0], n1);
+  if (n2 > 0) memcpy (&c[n1], b, n2);
+  return c;
 }
 
 bool
-operator < (string s1, string s2) {
-  int i;
-  for (i=0; i<N(s1); i++) {
-    if (i>=N(s2)) return false;
-    if (s1[i]<s2[i]) return true;
-    if (s2[i]<s1[i]) return false;
+operator < (const string& s1, const string& s2) {
+  if (s1.operator->() == s2.operator->()) return false;
+  int n1= N(s1), n2= N(s2);
+  int m= (n1 < n2 ? n1 : n2);
+  if (m > 0) {
+    const char* p1= &s1[0];
+    const char* p2= &s2[0];
+    for (int i=0; i<m; i++) {
+      if (p1[i]<p2[i]) return true;
+      if (p2[i]<p1[i]) return false;
+    }
   }
-  return i<N(s2);
+  return n1<n2;
 }
 
 bool
-operator <= (string s1, string s2) {
-  int i;
-  for (i=0; i<N(s1); i++) {
-    if (i>=N(s2)) return false;
-    if (s1[i]<s2[i]) return true;
-    if (s2[i]<s1[i]) return false;
+operator <= (const string& s1, const string& s2) {
+  if (s1.operator->() == s2.operator->()) return true;
+  int n1= N(s1), n2= N(s2);
+  int m= (n1 < n2 ? n1 : n2);
+  if (m > 0) {
+    const char* p1= &s1[0];
+    const char* p2= &s2[0];
+    for (int i=0; i<m; i++) {
+      if (p1[i]<p2[i]) return true;
+      if (p2[i]<p1[i]) return false;
+    }
   }
-  return true;
+  return n1<=n2;
 }
 
 tm_ostream&
-operator << (tm_ostream& out, string a) {
+operator << (tm_ostream& out, const string& a) {
   out->write (&a[0], N(a));
   return out;
 }
 
 int
-hash (string s) {
-  int i, h=0, n=N(s);
-  for (i=0; i<n; i++) {
+hash (const string& s) {
+  int h=0, n=N(s);
+  if (n == 0) return 0;
+  const char* p= &s[0];
+  for (int i=0; i<n; i++) {
     h=(h<<9)+(h>>23);
-    h=h+((int) s[i]);
+    h=h+((int) p[i]);
   }
   return h;
 }
@@ -255,8 +259,26 @@ as_long_int (string s) {
 double
 as_double (string s) {
   double x= 0.0;
+  int n= N(s);
+  if (n == 0) return x;
+#ifdef HAS_FLOAT_CHARCONV
+  const char* p= &s[0];
+  const char* end= p + n;
+  while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' ||
+                     *p == '\r' || *p == '\f' || *p == '\v'))
+    p++;
+  if (p == end) return x;
+  if (*p == '+' && p + 1 < end &&
+      ((p[1] >= '0' && p[1] <= '9') || p[1] == '.'))
+    p++;
+  auto res= std::from_chars (p, end, x);
+  if (res.ec == std::errc () &&
+      !(res.ptr < end && (*res.ptr == 'x' || *res.ptr == 'X')))
+    return x;
+  x= 0.0;
+#endif
   {
-    int i, n= N(s);
+    int i;
     STACK_NEW_ARRAY (buf, char, n+1);
     for (i=0; i<n; i++) buf[i]=s[i];
     buf[n]='\0';
@@ -281,8 +303,21 @@ as_string_bool (bool f) {
   else return string ("false");
 }
 
+#ifdef HAS_INT_CHARCONV
+template<typename T>
+static inline string
+as_string_int_fast (T val) {
+  char buf[64];
+  auto res= std::to_chars (buf, buf + sizeof (buf), val);
+  return string (buf, (int) (res.ptr - buf));
+}
+#endif
+
 string
 as_string (int i) {
+#ifdef HAS_INT_CHARCONV
+  return as_string_int_fast (i);
+#else
   char buf[64];
 #ifdef HAVE_SNPRINTF
   snprintf (buf, 64, "%i", i);
@@ -291,10 +326,14 @@ as_string (int i) {
 #endif
   // sprintf (buf, "%i\0", i);
   return string (buf);
+#endif
 }
 
 string
 as_string (unsigned int i) {
+#ifdef HAS_INT_CHARCONV
+  return as_string_int_fast (i);
+#else
   char buf[64];
 #ifdef HAVE_SNPRINTF
   snprintf (buf, 64, "%u", i);
@@ -303,10 +342,14 @@ as_string (unsigned int i) {
 #endif
   // sprintf (buf, "%u\0", i);
   return string (buf);
+#endif
 }
 
 string
 as_string (long int i) {
+#ifdef HAS_INT_CHARCONV
+  return as_string_int_fast (i);
+#else
   char buf[64];
 #ifdef HAVE_SNPRINTF
   snprintf (buf, 64, "%li", i);
@@ -315,10 +358,14 @@ as_string (long int i) {
 #endif
   // sprintf (buf, "%li\0", i);
   return string (buf);
+#endif
 }
 
 string
 as_string (long long int i) {
+#ifdef HAS_INT_CHARCONV
+  return as_string_int_fast (i);
+#else
   char buf[64];
 #ifdef HAVE_SNPRINTF  
 #  ifdef OS_MINGW
@@ -335,10 +382,14 @@ as_string (long long int i) {
 #endif
   // sprintf (buf, "%lli\0", i);
   return string (buf);
+#endif
 }
 
 string
 as_string (unsigned long int i) {
+#ifdef HAS_INT_CHARCONV
+  return as_string_int_fast (i);
+#else
   char buf[64];
 #ifdef HAVE_SNPRINTF    
   snprintf (buf, 64, "%lu", i);
@@ -347,11 +398,18 @@ as_string (unsigned long int i) {
 #endif
   // sprintf (buf, "%lu\0", i);
   return string (buf);
+#endif
 }
 
 string
 as_string (double x) {
   char buf[64];
+#ifdef HAS_FLOAT_CHARCONV
+  auto res= std::to_chars (buf, buf + sizeof (buf), x,
+                           std::chars_format::general, 6);
+  if (res.ec == std::errc ())
+    return string (buf, (int) (res.ptr - buf));
+#endif
 #ifdef HAVE_SNPRINTF    
   snprintf (buf, 64, "%g", x);
 #else

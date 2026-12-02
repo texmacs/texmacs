@@ -14,19 +14,52 @@
 #define STRING_H
 #include "basic.hpp"
 
+static inline int
+string_round_length (int n) {
+  n= (n + 3) & (0xfffffffc);
+  if (n < 24) return n;
+  int i= 32;
+  while (n > i) i <<= 1;
+  return i;
+}
+
+static inline char*
+string_raw_alloc (int cap) {
+#if (!defined(NO_FAST_ALLOC)) && (!defined(X11TEXMACS))
+  return (char*) fast_alloc ((size_t) cap);
+#else
+  return new char[cap];
+#endif
+}
+
+static inline void
+string_raw_free (char* p, int cap) {
+#if (!defined(NO_FAST_ALLOC)) && (!defined(X11TEXMACS))
+  fast_free ((void*) p, (size_t) cap);
+#else
+  (void) cap;
+  delete[] p;
+#endif
+}
+
 class string;
 class string_rep: concrete_struct {
+  static const int SBO_CAP = 24;
   int n;
   char* a;
+  char sbo[SBO_CAP];
 
 public:
-  inline string_rep (): n(0), a(NULL) {}
-         string_rep (int n);
-  inline ~string_rep () { if (n!=0) tm_delete_array (a); }
+  inline string_rep (): n(0), a(sbo) {}
+  inline string_rep (int n2):
+    n(n2), a((n2 <= SBO_CAP) ? sbo : string_raw_alloc (string_round_length (n2))) {}
+  inline ~string_rep () {
+    if (a != sbo) string_raw_free (a, string_round_length (n));
+  }
   void resize (int n);
 
   friend class string;
-  friend inline int N (string a);
+  friend inline int N (const string& a);
 };
 
 class string {
@@ -37,26 +70,26 @@ class string {
   string (char c, int n);
   string (const char *s);
   string (const char *s, int n);
-  inline char& operator [] (int i) { return rep->a[i]; }
-  bool operator == (const char* s);
-  bool operator != (const char* s);
-  bool operator == (string s);
-  bool operator != (string s);
-  string operator () (int start, int end);
+  inline char& operator [] (int i) const { return rep->a[i]; }
+  bool operator == (const char* s) const;
+  bool operator != (const char* s) const;
+  bool operator == (const string& s) const;
+  bool operator != (const string& s) const;
+  string operator () (int start, int end) const;
 };
 CONCRETE_CODE(string);
 
-extern inline int N (string a) { return a->n; }
-string   copy (string a);
-tm_ostream& operator << (tm_ostream& out, string a);
+extern inline int N (const string& a) { return a->n; }
+string   copy (const string& a);
+tm_ostream& operator << (tm_ostream& out, const string& a);
 string&  operator << (string& a, char);
-string&  operator << (string& a, string b);
-string   operator * (const char* a, string b);
-string   operator * (string a, string b);
-string   operator * (string a, const char* b);
-bool     operator < (string a, string b);
-bool     operator <= (string a, string b);
-int      hash (string s);
+string&  operator << (string& a, const string& b);
+string   operator * (const char* a, const string& b);
+string   operator * (const string& a, const string& b);
+string   operator * (const string& a, const char* b);
+bool     operator < (const string& a, const string& b);
+bool     operator <= (const string& a, const string& b);
+int      hash (const string& s);
 
 bool     as_bool   (string s);
 int      as_int    (string s);

@@ -46,6 +46,12 @@
 #cmakedefine GUILE_HEADER_18 1
 #cmakedefine GUILE_VERSION @GUILE_VERSION@
 
+/* Define to 1 if C++17 floating-point <charconv> is available. */
+#cmakedefine HAS_FLOAT_CHARCONV 1
+
+/* Define to 1 if C++17 integer <charconv> is available. */
+#cmakedefine HAS_INT_CHARCONV 1
+
 /* Define to 1 if the system has the type 'FILE'. */
 #cmakedefine HAVE_FILE 1
 

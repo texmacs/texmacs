@@ -155,6 +155,7 @@ include (CheckFunctionExists)
 include (CheckLibraryExists)
 include (CheckIncludeFile)
 include (CheckTypeSize)
+include (CheckCXXSourceCompiles)
 include (FindPkgConfig)
 
 ### --------------------------------------------------------------------
@@ -215,6 +216,27 @@ check_include_file (pty.h HAVE_PTY_H)
 check_include_file (util.h HAVE_UTIL_H)
 check_function_exists (gettimeofday HAVE_GETTIMEOFDAY)
 check_function_exists (snprintf HAVE_SNPRINTF)
+
+check_cxx_source_compiles ("
+#include <charconv>
+int main () {
+  char buf[64];
+  auto res= std::to_chars (buf, buf + sizeof (buf), 42);
+  return (res.ec == std::errc ()) ? 0 : 1;
+}
+" HAS_INT_CHARCONV)
+
+check_cxx_source_compiles ("
+#include <charconv>
+int main () {
+  char buf[64];
+  const char* s= \"3.14\";
+  double x= 0.0;
+  auto r1= std::from_chars (s, s + 4, x);
+  auto r2= std::to_chars (buf, buf + sizeof (buf), x, std::chars_format::general, 6);
+  return (r1.ec == std::errc () && r2.ec == std::errc ()) ? 0 : 1;
+}
+" HAS_FLOAT_CHARCONV)
 
 set (STDC_HEADERS 1)
 set (DEBUG_ASSERT 1)
