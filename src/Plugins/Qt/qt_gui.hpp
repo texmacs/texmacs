@@ -203,6 +203,7 @@ public:
   
   /* befriended interface functions */
   friend class QTMGuiHelper;
+  friend class command_queue;
   friend void exec_delayed (object cmd);
   friend void exec_delayed_pause (object cmd);
   friend void clear_pending_commands ();

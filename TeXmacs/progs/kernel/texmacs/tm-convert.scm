@@ -22,7 +22,7 @@
 
 (define-public-macro (lazy-format module . ignored)
   (set! lazy-format-todo (cons module lazy-format-todo))
-  `(delayed (:idle 2000) (import-from ,module)))
+  '(noop))
 
 (define (lazy-format-force)
   (if (nnull? lazy-format-todo)

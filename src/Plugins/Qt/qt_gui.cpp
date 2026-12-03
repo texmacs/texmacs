@@ -939,6 +939,8 @@ qt_gui_rep::add_event (const queued_event& ev) {
  the event loop after we reactivate the timer with a pause (see FIXME below).
  */
 
+extern bool texmacs_started;
+
 void
 qt_gui_rep::update () {
 #ifdef QT_CPU_FIX
@@ -1015,7 +1017,7 @@ qt_gui_rep::update () {
     // 2.
     // Manage delayed commands
   
-  if (delayed_commands.must_wait (now))
+  if (texmacs_started && delayed_commands.must_wait (now))
     process_delayed_commands();
   
     // 3.
@@ -1332,28 +1334,68 @@ command_queue::exec_pending () {
   array<time_t> b = start_times;
   q = array<object> (0);
   start_times = array<time_t> (0);
-  int i, n = N(a);
-  for (i = 0; i<n; i++) {
-    time_t now =  texmacs_time ();
-    if ((now - b[i]) >= 0) {
-      object obj = call (a[i]);
-      if (is_int (obj) && (now - b[i] < 1000000000)) {
-        time_t pause = as_int (obj);
-          //cout << "pause = " << obj << "\n";
-        q << a[i];
-        start_times << (now + pause);
-      }
+  time_t batch_now = texmacs_time ();
+  int n = N(a);
+  array<int> bg_idx;
+
+  // Pass 1: immediate commands (scheduled via exec(), not exec_pause())
+  for (int i = 0; i < n; i++) {
+    time_t dt = batch_now - b[i];
+    if (dt >= 1000000000)
+      (void) call (a[i]);
+    else if (dt >= 0)
+      bg_idx << i;
+  }
+
+  // Pass 2: due background commands ordered earliest-deadline-first with time-slicing
+  int m = N(bg_idx);
+  for (int i = 1; i < m; i++) {
+    int key = bg_idx[i];
+    int j = i - 1;
+    while (j >= 0 && b[bg_idx[j]] > b[key]) {
+      bg_idx[j + 1] = bg_idx[j];
+      j--;
     }
-    else {
+    bg_idx[j + 1] = key;
+  }
+
+  int executed_bg = 0;
+  const time_t max_slice = 15;
+  for (int k = 0; k < m; k++) {
+    if (!headless_mode && executed_bg > 0 &&
+        ((texmacs_time () - batch_now) >= max_slice ||
+         (the_gui != NULL && !the_gui->waiting_events.is_empty ()))) {
+      for (int r = k; r < m; r++) {
+        int idx = bg_idx[r];
+        q << a[idx];
+        start_times << b[idx];
+      }
+      break;
+    }
+    int idx = bg_idx[k];
+    object obj = call (a[idx]);
+    executed_bg++;
+    if (is_int (obj)) {
+      time_t after = texmacs_time ();
+      time_t pause = as_int (obj);
+      q << a[idx];
+      start_times << (after + pause);
+    }
+  }
+
+  // Pass 3: future commands
+  for (int i = 0; i < n; i++) {
+    if ((batch_now - b[i]) < 0) {
       q << a[i];
       start_times << b[i];
     }
   }
+
   if (N(q) > 0) {
     wait = true;  // wait_for_delayed_commands
     lapse = start_times[0];
-    int n = N(start_times);
-    for (i = 1; i<n; i++) {
+    int nq = N(start_times);
+    for (int i = 1; i < nq; i++) {
       if (lapse > start_times[i]) lapse = start_times[i];
     }
   } else

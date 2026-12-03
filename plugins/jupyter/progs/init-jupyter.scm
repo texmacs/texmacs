@@ -83,12 +83,13 @@
     (set-boolean-preference pref enable?)
     (reinit-plugin-single lan)))
 
-(set! alt-launcher
-      (lambda (langname)
-        (let ((kernel (plugin->jupyter langname)))
-          (if (and kernel (run-via-jupyter? (jupyter->plugin kernel)))
-              (jupyter-launcher kernel)
-              #f))))
+(when (supports-jupyter?)
+  (set! alt-launcher
+        (lambda (langname)
+          (let ((kernel (plugin->jupyter langname)))
+            (if (and kernel (run-via-jupyter? (jupyter->plugin kernel)))
+                (jupyter-launcher kernel)
+                #f)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Handle plugins that are only supported through Jupyter
@@ -114,7 +115,9 @@
     (nin? lan (plugin-list))))
 
 (define ok-kernels
-  (list-filter (jupyter-find-kernels) kernel-ok?))
+  (if (supports-jupyter?)
+      (list-filter (jupyter-find-kernels) kernel-ok?)
+      (list)))
 
 (define-public-macro (make-jupyter-launchers dummy)
   `(begin ,@(map make-jupyter-launcher ok-kernels)))

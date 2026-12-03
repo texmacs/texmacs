@@ -151,7 +151,7 @@
 ;(display "Booting BibTeX style modules\n")
 (use-modules (bibtex bib-utils))
 (lazy-define (bibtex bib-complete) current-bib-file citekey-completions)
-(lazy-menu (bibtex bib-widgets) open-bibliography-inserter)
+(lazy-define (bibtex bib-widgets) open-bibliography-inserter)
 ;(display* "time: " (- (texmacs-time) boot-start) "\n")
 ;(display* "memory: " (texmacs-memory) " bytes\n")
 
@@ -171,8 +171,8 @@
 (lazy-menu (texmacs menus view-menu) view-menu texmacs-bottom-toolbars)
 (lazy-menu (texmacs menus tools-menu) tools-menu)
 (lazy-menu (texmacs menus preferences-menu) preferences-menu page-setup-menu)
-(lazy-menu (texmacs menus preferences-widgets)
-           open-preferences open-plugin-preferences open-plugins-preferences)
+(lazy-define (texmacs menus preferences-widgets)
+             open-preferences open-plugin-preferences open-plugins-preferences)
 (use-modules (texmacs menus main-menu))
 (lazy-define (texmacs menus file-menu) recent-file-list recent-directory-list)
 (lazy-define (texmacs menus view-menu) set-bottom-bar test-bottom-bar?)
@@ -196,8 +196,8 @@
 (lazy-menu (generic document-menu) document-menu
            cite-texmacs-menu cite-texmacs-short-menu
            project-menu document-style-menu global-language-menu)
-(lazy-menu (generic document-part)
-           preamble-menu document-part-menu project-manage-menu)
+(lazy-define (generic document-part)
+             preamble-menu document-part-menu project-manage-menu)
 (lazy-menu (generic insert-menu) insert-menu texmacs-insert-menu
            texmacs-insert-icons insert-link-menu insert-image-menu)
 (lazy-define (generic document-edit) update-document set-document-language
@@ -361,8 +361,8 @@
 (lazy-menu (dynamic session-menu) insert-session-menu session-help-icons)
 (lazy-menu (dynamic scripts-menu) scripts-eval-menu scripts-plot-menu
            plugin-eval-menu plugin-eval-toggle-menu plugin-plot-menu)
-(lazy-menu (dynamic calc-menu) calc-table-menu calc-insert-menu
-           calc-icourse-menu)
+(lazy-define (dynamic calc-menu) calc-table-menu calc-insert-menu
+             calc-icourse-menu)
 (lazy-menu (dynamic animate-menu) insert-animation-menu animate-toolbar)
 (lazy-define (dynamic fold-edit)
              screens-switch-to dynamic-make-slides overlays-context?)
@@ -390,7 +390,7 @@
              tmweb-interactive-build tmweb-interactive-update
              open-website-builder)
 (lazy-define (doc apidoc) apidoc-all-modules apidoc-all-symbols)
-(lazy-menu (doc apidoc-menu) apidoc-menu)
+(lazy-define (doc apidoc-menu) apidoc-menu)
 (lazy-tmfs-handler (doc docgrep) grep)
 (lazy-tmfs-handler (doc tmdoc) help)
 (lazy-tmfs-handler (doc apidoc) apidoc)
@@ -418,7 +418,7 @@
 (lazy-define (convert latex latex-tools) latex-set-virtual-packages
              latex-has-style? latex-has-package?
              latex-has-texmacs-style? latex-has-texmacs-package?)
-(lazy-menu (convert latex tmtex-widgets) tmtex-menu)
+(lazy-define (convert latex tmtex-widgets) tmtex-menu)
 ;(display* "time: " (- (texmacs-time) boot-start) "\n")
 ;(display* "memory: " (texmacs-memory) " bytes\n")
 
@@ -455,7 +455,7 @@
 (lazy-define (security wallet wallet-base)
 	     supports-wallet? wallet-initialized?
 	     wallet-on? wallet-off? wallet-get)
-(lazy-menu (security wallet wallet-menu) wallet-preferences-widget)
+(lazy-define (security wallet wallet-menu) wallet-preferences-widget)
 (lazy-define (security gpg gpg-edit) tree-export-encrypted
 	     tm-gpg-dialogue-passphrase-decrypt-buffer)
 (lazy-define (security gpg gpg-widgets) open-gpg-key-manager)
@@ -470,9 +470,9 @@
 (lazy-define (client client-base) client-login-then)
 (lazy-define (client client-remote-config) client-public-preferences-then)
 (lazy-define (client client-tmfs) remote-home-directory)
-(lazy-menu (server server-menu) server-start-menu server-menu)
-(lazy-menu (client client-menu) client-start-menu client-menu
-           remote-menu remote-icons)
+(lazy-define (server server-menu) server-start-menu server-menu)
+(lazy-define (client client-menu) client-start-menu client-menu
+             remote-menu remote-icons)
 (lazy-tmfs-handler (client client-tmfs) remote-file)
 ;(display* "time: " (- (texmacs-time) boot-start) "\n")
 ;(display* "memory: " (texmacs-memory) " bytes\n")
@@ -483,7 +483,7 @@
              has-notifications? add-notification notification-count)
 
 ;(display "Booting linking facilities\n")
-(lazy-menu (link link-menu) link-menu)
+(lazy-define (link link-menu) link-menu)
 (lazy-keyboard (link link-kbd) with-linking-tool?)
 (lazy-define (link link-edit) create-unique-id)
 (lazy-define (link link-navigate) link-active-upwards link-active-ids
@@ -505,9 +505,9 @@
 ;(display* "memory: " (texmacs-memory) " bytes\n")
 
 ;(display "Booting debugging and developer facilities\n")
-(lazy-menu (debug debug-menu) debug-menu)
-(lazy-menu (texmacs menus developer-menu)
-           developer-menu custom-keyboard-toolbar)
+(lazy-define (debug debug-menu) debug-menu)
+(lazy-define (texmacs menus developer-menu)
+             developer-menu custom-keyboard-toolbar)
 (lazy-define (debug debug-widgets) notify-debug-message
              open-debug-console open-error-messages)
 ;(display* "time: " (- (texmacs-time) boot-start) "\n")

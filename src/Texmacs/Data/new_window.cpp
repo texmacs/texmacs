@@ -251,8 +251,10 @@ url
 new_buffer_in_new_window (url name, tree doc, tree geom) {
   if (is_nil (concrete_buffer (name)))
     create_buffer (name, doc);
-  url win= new_window (true, geom);
+  url win= new_window (false, geom);
   window_set_view (win, get_passive_view (name), true);
+  tm_window w= concrete_window (win);
+  if (w != NULL) w->map ();
   return win;
 }
 
@@ -275,8 +277,10 @@ open_window (tree geom) {
 
 void
 clone_window () {
-  url win= new_window ();
+  url win= new_window (false);
   window_set_view (win, get_passive_view (get_current_buffer ()), true);
+  tm_window w= concrete_window (win);
+  if (w != NULL) w->map ();
 }
 
 void
