@@ -60,6 +60,7 @@ enlarge_malloc (size_t sz) {
   return ptr;
 }
 
+#ifdef DEBUG_ON
 void*
 fast_alloc (size_t sz) {
   sz= (sz+WORD_LENGTH_INC)&WORD_MASK;
@@ -67,9 +68,7 @@ fast_alloc (size_t sz) {
     void *ptr= alloc_ptr (sz);
     if (ptr==NULL) return enlarge_malloc (sz);
     alloc_ptr (sz)= ind (ptr);
-    #ifdef DEBUG_ON
     break_stub(ptr);
-    #endif
     return ptr;
   }
   else {
@@ -84,10 +83,8 @@ void
 fast_free (void* ptr, size_t sz) {
   sz=(sz+WORD_LENGTH_INC)&WORD_MASK;
   if (sz<MAX_FAST) {
-    #ifdef DEBUG_ON
     break_stub(ptr);
     break_stub(alloc_ptr (sz));
-    #endif
     ind (ptr)     = alloc_ptr (sz);
     alloc_ptr (sz)= ptr;
   }
@@ -102,18 +99,12 @@ fast_free (void* ptr, size_t sz) {
 void*
 fast_new (size_t s) {
   void* ptr;
-  #ifdef DEBUG_ON
   s= (s+ (4 * WORD_LENGTH) + WORD_LENGTH_INC)&WORD_MASK;
-  #else
-  s= (s+ WORD_LENGTH+ WORD_LENGTH_INC)&WORD_MASK;
-  #endif
   if (s<MAX_FAST) {
     ptr= alloc_ptr(s);
     if (ptr==NULL) ptr= enlarge_malloc (s);
     else alloc_ptr(s)= ind(ptr);
-    #ifdef DEBUG_ON
     break_stub(ptr);
-    #endif
   }
   else {
     if (MEM_DEBUG>=3) cout << "Big alloc of " << s << " bytes\n";
@@ -122,7 +113,6 @@ fast_new (size_t s) {
     //if ((((int) ptr) & 15) != 0) cout << "Unaligned new " << ptr << "\n";
     large_uses += s;
   }
-  #ifdef DEBUG_ON
   char *mem=(char *)ptr;
   *((size_t *) ptr)=s;
   ptr= ((char*) ptr)+ WORD_LENGTH;
@@ -132,13 +122,8 @@ fast_new (size_t s) {
   ptr= ((char*) ptr)+ WORD_LENGTH;
   *((int*)(mem+s-WORD_LENGTH))=0x55aa;
   return (void*) ptr;
-  #else
-  *((size_t *) ptr)=s;
-  return (void*) (((char*) ptr)+ WORD_LENGTH);
-  #endif
 }
 
-#ifdef DEBUG_ON
 void* alloc_check(const char *msg,void *ptr,size_t* sp) {
 	void *mem=ptr;
   ptr= (void*) (((char*) ptr)- WORD_LENGTH);
@@ -158,22 +143,14 @@ void* alloc_check(const char *msg,void *ptr,size_t* sp) {
   if(sp) *sp=s;
   return(ptr);
 }
-#endif
 
 void
 fast_delete (void* ptr) {
-  #ifdef DEBUG_ON
   size_t s;
   ptr=alloc_check("fast_delete",ptr,&s);
-  #else
-  ptr= (void*) (((char*) ptr)- WORD_LENGTH);
-  size_t s= *((size_t *) ptr);
-  #endif
   if (s<MAX_FAST) {
-    #ifdef DEBUG_ON
     break_stub(ptr);
     break_stub(alloc_ptr(s));
-    #endif
     ind(ptr)    = alloc_ptr(s);
     alloc_ptr(s)= ptr;
   }
@@ -185,6 +162,41 @@ fast_delete (void* ptr) {
     if (MEM_DEBUG>=3) cout << "Memory used: " << mem_used () << " bytes\n";
   }
 }
+#else
+void*
+fast_alloc_slow (size_t sz) {
+  if (MEM_DEBUG>=3) cout << "Big alloc of " << sz << " bytes\n";
+  if (MEM_DEBUG>=3) cout << "Memory used: " << mem_used () << " bytes\n";
+  large_uses += sz;
+  return safe_malloc (sz);
+}
+
+void
+fast_free_slow (void* ptr, size_t sz) {
+  if (MEM_DEBUG>=3) cout << "Big free of " << sz << " bytes\n";
+  large_uses -= sz;
+  free (ptr);
+  if (MEM_DEBUG>=3) cout << "Memory used: " << mem_used () << " bytes\n";
+}
+
+void*
+fast_new_slow (size_t s) {
+  if (MEM_DEBUG>=3) cout << "Big alloc of " << s << " bytes\n";
+  if (MEM_DEBUG>=3) cout << "Memory used: " << mem_used () << " bytes\n";
+  void* ptr= safe_malloc (s);
+  large_uses += s;
+  *((size_t *) ptr)=s;
+  return (void*) (((char*) ptr)+ WORD_LENGTH);
+}
+
+void
+fast_delete_slow (void* ptr, size_t s) {
+  if (MEM_DEBUG>=3) cout << "Big free of " << s << " bytes\n";
+  free (ptr);
+  large_uses -= s;
+  if (MEM_DEBUG>=3) cout << "Memory used: " << mem_used () << " bytes\n";
+}
+#endif
 
 /******************************************************************************
 * Fast allocation of blocks whose sizes are small multiples of WORD_LENGTH

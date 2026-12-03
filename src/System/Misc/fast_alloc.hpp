@@ -42,12 +42,75 @@ extern int    large_uses;
 * General purpose fast allocation routines
 ******************************************************************************/
 
+#if defined(__GNUC__) || defined(__clang__)
+#define TM_LIKELY(x) __builtin_expect (!!(x), 1)
+#else
+#define TM_LIKELY(x) (x)
+#endif
+
 extern void* safe_malloc (size_t s);
 extern void* enlarge_malloc (size_t s);
+#ifndef DEBUG_ON
+extern void* fast_alloc_slow (size_t sz);
+extern void  fast_free_slow (void* ptr, size_t sz);
+extern void* fast_new_slow (size_t s);
+extern void  fast_delete_slow (void* ptr, size_t s);
+
+inline void*
+fast_alloc (size_t sz) {
+  sz= (sz + WORD_LENGTH_INC) & WORD_MASK;
+  if (TM_LIKELY (sz < MAX_FAST)) {
+    void* ptr= alloc_ptr (sz);
+    if (TM_LIKELY (ptr != NULL)) {
+      alloc_ptr (sz)= ind (ptr);
+      return ptr;
+    }
+    return enlarge_malloc (sz);
+  }
+  return fast_alloc_slow (sz);
+}
+
+inline void
+fast_free (void* ptr, size_t sz) {
+  sz= (sz + WORD_LENGTH_INC) & WORD_MASK;
+  if (TM_LIKELY (sz < MAX_FAST)) {
+    ind (ptr)     = alloc_ptr (sz);
+    alloc_ptr (sz)= ptr;
+    return;
+  }
+  fast_free_slow (ptr, sz);
+}
+
+inline void*
+fast_new (size_t s) {
+  s= (s + WORD_LENGTH + WORD_LENGTH_INC) & WORD_MASK;
+  if (TM_LIKELY (s < MAX_FAST)) {
+    void* ptr= alloc_ptr (s);
+    if (TM_LIKELY (ptr != NULL)) alloc_ptr (s)= ind (ptr);
+    else ptr= enlarge_malloc (s);
+    *((size_t*) ptr)= s;
+    return (void*) (((char*) ptr) + WORD_LENGTH);
+  }
+  return fast_new_slow (s);
+}
+
+inline void
+fast_delete (void* ptr) {
+  ptr= (void*) (((char*) ptr) - WORD_LENGTH);
+  size_t s= *((size_t*) ptr);
+  if (TM_LIKELY (s < MAX_FAST)) {
+    ind (ptr)    = alloc_ptr (s);
+    alloc_ptr (s)= ptr;
+    return;
+  }
+  fast_delete_slow (ptr, s);
+}
+#else
 extern void* fast_alloc (size_t s);
 extern void  fast_free (void* ptr, size_t s);
 extern void* fast_new (size_t s);
 extern void  fast_delete (void* ptr);
+#endif
 
 extern int   mem_used ();
 extern void  mem_info ();
