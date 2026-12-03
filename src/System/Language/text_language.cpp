@@ -15,6 +15,19 @@
 #include "impl_language.hpp"
 #include "sys_utils.hpp"
 
+static array<int>
+cached_get_hyphens (string s,
+                    hashmap<string, array<int> >& cache,
+                    hashmap<string,string>& patterns,
+                    hashmap<string,string>& hyphenations,
+                    bool utf8) {
+  if (cache->contains (s)) return cache [s];
+  if (N(cache) >= 50000) cache= hashmap<string, array<int> > ();
+  array<int> r= ::get_hyphens (s, patterns, hyphenations, utf8);
+  cache (s)= r;
+  return r;
+}
+
 /******************************************************************************
 * Western text languages / 8 bit charset
 ******************************************************************************/
@@ -22,6 +35,7 @@
 struct text_language_rep: language_rep {
   hashmap<string,string> patterns;
   hashmap<string,string> hyphenations;
+  hashmap<string, array<int> > hyphen_cache;
 
   text_language_rep (string lan_name, string hyph_name);
   text_property advance (tree t, int& pos);
@@ -87,7 +101,7 @@ text_language_rep::advance (tree t, int& pos) {
 
 array<int>
 text_language_rep::get_hyphens (string s) {
-  return ::get_hyphens (s, patterns, hyphenations);
+  return cached_get_hyphens (s, hyphen_cache, patterns, hyphenations, false);
 }
 
 void
@@ -105,6 +119,7 @@ text_language_rep::hyphenate (
 struct french_language_rep: language_rep {
   hashmap<string,string> patterns;
   hashmap<string,string> hyphenations;
+  hashmap<string, array<int> > hyphen_cache;
 
   french_language_rep (string lan_name, string hyph_name);
   text_property advance (tree t, int& pos);
@@ -185,7 +200,7 @@ french_language_rep::advance (tree t, int& pos) {
 
 array<int>
 french_language_rep::get_hyphens (string s) {
-  return ::get_hyphens (s, patterns, hyphenations);
+  return cached_get_hyphens (s, hyphen_cache, patterns, hyphenations, false);
 }
 
 void
@@ -203,6 +218,7 @@ french_language_rep::hyphenate (
 struct ucs_text_language_rep: language_rep {
   hashmap<string,string> patterns;
   hashmap<string,string> hyphenations;
+  hashmap<string, array<int> > hyphen_cache;
 
   ucs_text_language_rep (string lan_name, string hyph_name);
   text_property advance (tree t, int& pos);
@@ -272,7 +288,7 @@ ucs_text_language_rep::advance (tree t, int& pos) {
 
 array<int>
 ucs_text_language_rep::get_hyphens (string s) {
-  return ::get_hyphens (s, patterns, hyphenations, true);
+  return cached_get_hyphens (s, hyphen_cache, patterns, hyphenations, true);
 }
 
 void
