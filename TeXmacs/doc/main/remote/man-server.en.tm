@@ -1,4 +1,4 @@
-<TeXmacs|2.1.4>
+<TeXmacs|2.1.5>
 
 <style|tmdoc>
 
@@ -34,7 +34,7 @@
 
     <branch|TLS certificates|server/man-certificates.en.tm>
 
-    <branch|Server preferences|server/man-preferences.en.tm>
+    <branch|Server preferences|server/man-server-preferences.en.tm>
 
     <branch|Server administration|server/man-admin.en.tm>
 
