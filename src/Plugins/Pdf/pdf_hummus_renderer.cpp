@@ -322,7 +322,7 @@ pdf_hummus_renderer_rep::pdf_hummus_renderer_rep (
   LogConfiguration log= LogConfiguration::DefaultLogConfiguration();
   bool compress= true;
   PDFCreationSettings settings (compress, true); //, EncryptionOptions("user", 4, "owner"));
-    status = pdfWriter.StartPDF(as_charp(concretize (pdf_file_name)), ePDFVersion, log, settings);
+  status = pdfWriter.StartPDF(as_charp (concretize (resolve (pdf_file_name))), ePDFVersion, log, settings);
 	if (status != PDFHummus::eSuccess) {
 		convert_error << "failed to start PDF\n";
 		started=false;
