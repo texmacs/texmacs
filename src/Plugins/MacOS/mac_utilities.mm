@@ -568,25 +568,84 @@ mac_end_server () {
 
 
 #ifdef QTTEXMACS
-void applyMacOSUnifiedBar(QWidget* widget) {
-  if (widget == nullptr) return;
 
-  NSView* nativeView = reinterpret_cast<NSView*>(widget->winId());
-  NSWindow* nativeWindow = [nativeView window];
+/******************************************************************************
+* Title bar integration for the tabbed main window (QTMMainTabWindow)
+*
+* The tab bar is drawn inside the title bar band: the client area is extended
+* below a transparent title bar (Qt::ExpandedClientAreaHint and
+* Qt::NoTitleBarBackgroundHint since Qt 6.9) and the title text is hidden,
+* while the traffic light buttons stay where AppKit puts them.
+******************************************************************************/
 
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-#endif
-  NSUInteger mask = [nativeWindow styleMask] |
-                    NSFullSizeContentViewWindowMask |
-                    NSWindowTitleHidden;
-  [nativeWindow setStyleMask:mask];
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
-  [nativeWindow setTitlebarAppearsTransparent:YES];
-
-  //[nativeWindow setMovableByWindowBackground:YES];
+static NSWindow*
+mac_native_window (QWidget* widget) {
+  if (widget == nullptr) return nil;
+  QWidget* top= widget->window ();
+  if (top == nullptr) return nil;
+  NSView* view= reinterpret_cast<NSView*> (top->winId ());
+  return view == nil ? nil : [view window];
 }
+
+void
+mac_setup_tab_window_title_bar (QWidget* widget) {
+  NSWindow* win= mac_native_window (widget);
+  if (win == nil) return;
+#if QT_VERSION < QT_VERSION_CHECK(6,9,0)
+  // Older Qt versions cannot request this through window flags.  Note that
+  // Qt resets the style mask whenever it updates the window flags, so this
+  // has to be reapplied (see QTMMainTabWindow::showEvent).
+  [win setStyleMask: [win styleMask] | NSWindowStyleMaskFullSizeContentView];
+  [win setTitlebarAppearsTransparent: YES];
+#endif
+  // The window title would otherwise be drawn on top of the tabs
+  [win setTitleVisibility: NSWindowTitleHidden];
+  if (@available (macOS 11.0, *))
+    [win setTitlebarSeparatorStyle: NSTitlebarSeparatorStyleNone];
+}
+
+bool
+mac_title_bar_metrics (QWidget* widget, int& height, int& buttons_right) {
+  // Height of the title bar band covering the content view and right edge
+  // of the visible traffic light buttons (in window coordinates)
+  height= 0;
+  buttons_right= 0;
+  NSWindow* win= mac_native_window (widget);
+  if (win == nil) return false;
+  NSUInteger mask= [win styleMask];
+  if ((mask & NSWindowStyleMaskFullScreen) != 0) return true;
+  if ((mask & NSWindowStyleMaskFullSizeContentView) == 0) return true;
+  NSRect frame = [win frame];
+  NSRect layout= [win contentLayoutRect];
+  CGFloat h= NSHeight (frame) - NSMaxY (layout);
+  if (h > 0) height= (int) ceil (h);
+  const NSWindowButton kinds[3]=
+    { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
+  CGFloat right= 0;
+  for (int i=0; i<3; i++) {
+    NSButton* b= [win standardWindowButton: kinds[i]];
+    if (b == nil || [b isHidden]) continue;
+    NSRect r= [b convertRect: [b bounds] toView: nil];
+    if (NSMaxX (r) > right) right= NSMaxX (r);
+  }
+  buttons_right= (int) ceil (right);
+  return true;
+}
+
+void
+mac_title_bar_double_click (QWidget* widget) {
+  // Perform the action chosen by the user for double clicks on title bars
+  // (System Settings > Desktop & Dock)
+  NSWindow* win= mac_native_window (widget);
+  if (win == nil) return;
+  NSUserDefaults* defaults= [NSUserDefaults standardUserDefaults];
+  NSString* action= [defaults stringForKey: @"AppleActionOnDoubleClick"];
+  if (action == nil)
+    action= [defaults boolForKey: @"AppleMiniaturizeOnDoubleClick"]?
+              @"Minimize": @"Maximize";
+  if ([action isEqualToString: @"None"]) return;
+  if ([action isEqualToString: @"Minimize"]) [win performMiniaturize: nil];
+  else [win performZoom: nil];
+}
+
 #endif

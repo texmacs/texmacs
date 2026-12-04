@@ -225,6 +225,11 @@ qt_window_widget_rep::send (slot s, blackbox val) {
         break;
       }
       coord2 p = open_box<coord2> (val);
+#if QT_VERSION >= 0x060000
+      // A window displayed as a tab is positioned by its tab window
+      if (qwid && !qwid->isWindow () && qobject_cast<QTMMainTab *> (qwid))
+        break;
+#endif
       if (qwid) {
         QPoint pt = to_qpoint (p);
 #if defined(OS_MACOS) && QT_VERSION < 0x060000
@@ -256,6 +261,11 @@ qt_window_widget_rep::send (slot s, blackbox val) {
         } else if (!app || !app->useTabWindow () || showAsPopup || !mainTab) {
           qwid->show ();
           qwid->raise ();
+        } else if (QPointer<QTMMainTabWindow> tabWindow =
+                     mainTab->parentTabWindow ()) {
+          // Already a tab: bring it to front in its own tab window
+          // (do not move it into the most recently activated one)
+          tabWindow->showWidget (mainTab);
         } else {
           app->mainTabWindow ().showWidget (mainTab);
         }

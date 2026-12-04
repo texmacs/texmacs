@@ -26,4 +26,12 @@ void mac_fix_yosemite_bug();
 void mac_begin_server ();
 void mac_end_server ();
 
+#ifdef QTTEXMACS
+class QWidget;
+// Title bar integration for the tabbed main window (QTMMainTabWindow)
+void mac_setup_tab_window_title_bar (QWidget* widget);
+bool mac_title_bar_metrics (QWidget* widget, int& height, int& buttons_right);
+void mac_title_bar_double_click (QWidget* widget);
+#endif
+
 #endif // MAC_UTILITIES_H

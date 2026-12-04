@@ -706,21 +706,21 @@ qt_support_functionality (string s) {
     ? nullptr
     : qobject_cast<QTMApplication*> (QCoreApplication::instance ());
   if (s == "tab") {
-#if QT_VERSION >= 0x060000 && defined(OS_MINGW)
+#ifdef QTM_TAB_WINDOW_SUPPORTED
     return (app != nullptr) ? app->useTabWindow () : false;
 #else
     return false;
 #endif
   }
   if (s == "tab-capable") {
-#if QT_VERSION >= 0x060000 && defined(OS_MINGW)
+#ifdef QTM_TAB_WINDOW_SUPPORTED
     return true;
 #else
     return false;
 #endif
   }
   if (s == "density") {
-#if QT_VERSION >= 0x060000 && defined(OS_MINGW)
+#ifdef QTM_TAB_WINDOW_SUPPORTED
     return (app != nullptr) ? app->useTabWindow () : false;
 #else
     return false;

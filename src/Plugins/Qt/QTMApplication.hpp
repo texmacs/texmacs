@@ -29,6 +29,12 @@
 #include "QTMMainTabWindow.hpp"
 #endif
 
+/* Platforms on which the tabbed main window (preference "enable tab")
+   is supported */
+#if QT_VERSION >= 0x060000 && (defined(OS_MINGW) || defined(OS_MACOS))
+#define QTM_TAB_WINDOW_SUPPORTED
+#endif
+
 void init_palette (QApplication* app);
 void init_style_sheet (QApplication* app);
 void set_standard_style_sheet (QWidget *w);

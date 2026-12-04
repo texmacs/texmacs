@@ -40,6 +40,10 @@ signals:
   void windowOrTabClosed ();
   void tabTitleChanged (const QString &title);
   void tabIconChanged (const QIcon &icon);
+  void tabModifiedChanged (bool modified);
+
+protected:
+  void changeEvent (QEvent *event) override;
 
 private:
   QString mTitle;

@@ -14,6 +14,9 @@
 #include "tm_window.hpp"
 #include "qt_utilities.hpp"
 #include "qt_simple_widget.hpp"
+#if QT_VERSION >= 0x060000
+#include "QTMMainTabWindow.hpp"
+#endif
 #include "converter.hpp"
 #include "boot.hpp"
 #include "scheme.hpp"
@@ -845,6 +848,10 @@ void QTMWidget::setFocusToLast() {
       (last_focused_widget->window () &&
        last_focused_widget->window ()->isHidden ()))
     return;
+#if QT_VERSION >= 0x060000
+  if (QTMMainTabWindow::isInBackgroundTab (last_focused_widget))
+    return;
+#endif
 
   last_focused_widget->setFocus();
   

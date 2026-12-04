@@ -704,6 +704,12 @@ qt_tm_widget_rep::send (slot s, blackbox val) {
     {
       check_type<bool> (val, s);
       bool focus = open_box<bool> (val);
+#if QT_VERSION >= 0x060000
+      // A document in a background tab must not steal the keyboard focus
+      // from the visible tab (all tabs share the same top level window)
+      if (focus && canvas() && QTMMainTabWindow::isInBackgroundTab (canvas()))
+        break;
+#endif
       if (focus && canvas() && !canvas()->hasFocus())
         canvas()->setFocus (Qt::OtherFocusReason);
     }
@@ -877,14 +883,18 @@ qt_tm_widget_rep::send (slot s, blackbox val) {
         break;
       }
       coord2 p= open_box<coord2> (val);
-      if (mainwindow()) mainwindow()->move (to_qpoint (p));
+      // When the window is displayed as a tab, its geometry is managed
+      // by the layout of the tab window
+      if (mainwindow() && mainwindow()->isWindow())
+        mainwindow()->move (to_qpoint (p));
     }
       break;
     case SLOT_SIZE:
     {
       check_type<coord2>(val, s);
       coord2 p= open_box<coord2> (val);
-      if (mainwindow()) mainwindow()->resize (to_qsize (p));
+      if (mainwindow() && mainwindow()->isWindow())
+        mainwindow()->resize (to_qsize (p));
     }
       break;
     case SLOT_DESTROY:
@@ -978,7 +988,9 @@ qt_tm_widget_rep::query (slot s, int type_id) {
     case SLOT_POSITION:
     {
       check_type_id<coord2> (type_id, s);
-      if (mainwindow()) return close_box<coord2> (from_qpoint (mainwindow()->pos()));
+      // For a tab, return the position of the tab window
+      if (mainwindow())
+        return close_box<coord2> (from_qpoint (mainwindow()->window()->pos()));
       return close_box<coord2> (coord2(0,0));
     }
       

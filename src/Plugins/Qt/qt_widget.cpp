@@ -36,6 +36,7 @@
 #include <algorithm>
 #include "QTMMenuHelper.hpp"
 #include "QTMWindow.hpp"
+#include "QTMApplication.hpp"
 
 
 /******************************************************************************
@@ -104,6 +105,12 @@ qt_widget_rep::send (slot s, blackbox val) {
     {
       check_type<bool> (val, s);
       bool focus = open_box<bool> (val);
+#if QT_VERSION >= 0x060000
+      // A widget in a background tab must not steal the keyboard focus
+      // from the visible tab (all tabs share the same top level window)
+      if (focus && qwid && QTMMainTabWindow::isInBackgroundTab (qwid))
+        break;
+#endif
       if (focus && qwid && !qwid->hasFocus()) {
         qwid->activateWindow ();
         qwid->setFocus (Qt::OtherFocusReason);

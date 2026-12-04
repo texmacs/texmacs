@@ -56,15 +56,21 @@ struct DragState {
   int movingTabIndex = -1;
   QPoint movingTabStartPos;
   QPoint movingWindowStartPos;
+  // Position of the grabbed point inside the window that follows the mouse
+  // (window coordinates), so that the window does not jump when it starts
+  // moving with the mouse.
+  QPoint grabOffset;
   QPointer<QTMMainTabWindow> newTabWindow = nullptr;
   QPointer<QTMMainTabWindow> targetTabWindow = nullptr;
-  
+
   void reset() {
     mode = DragMode::Idle;
     isMovingTab = false;
     isMovingWindow = false;
     movingTabIndex = -1;
     movingTabStartPos = QPoint();
+    movingWindowStartPos = QPoint();
+    grabOffset = QPoint();
     newTabWindow = nullptr;
     targetTabWindow = nullptr;
   }
@@ -84,6 +90,11 @@ public:
   void removeWidget(QTMMainTab *widget);
   void tabTitleChanged(QTMMainTab *widget, QString title);
   void closeAndSetTopTabWindow();
+  QTMMainTab *currentTab() const;
+
+  // True if the widget belongs to a tab which is not the current tab of
+  // its tab window (such widgets must not take the keyboard focus)
+  static bool isInBackgroundTab(const QWidget *widget);
 
   static QTMMainTabWindow *topTabWindow() { 
     return gTopTabWindow.data();
@@ -100,6 +111,7 @@ protected:
   void resizeEvent(QResizeEvent *event) override;
   void showEvent(QShowEvent *event) override;
   void closeEvent(QCloseEvent *event) override;
+  void changeEvent(QEvent *event) override;
 
   bool eventFilter(QObject * obj, QEvent * event) override;
   bool eventFilterWindow(QObject * obj, QEvent * event);
@@ -131,6 +143,7 @@ private slots:
   void onWindowOrTabClosed();
   void onTabTitleChangedFromSender(const QString &title);
   void onTabIconChangedFromSender(const QIcon &icon);
+  void onTabModifiedChangedFromSender(bool modified);
   void onCloseButtonClicked();
   void onCloseResetTimeout();
   void onBackButtonProviderDestroyed(QObject *provider);
@@ -144,6 +157,17 @@ private slots:
   void onTabBarCountChange();
   void onTabMoved(int from, int to);
   void refreshBackButtonState();
+
+private:
+  QTMMainTab *takeTabAt(int index);
+  QRect headerRect() const;
+  void updateWindowTitle();
+  void scheduleFocusCurrentTab();
+  void focusCurrentTab();
+  void updateTitleBarLayout();
+#ifdef OS_MACOS
+  bool handleTitleBandMouseEvent(QEvent *event);
+#endif
 
 private:
   static QPointer<QTMMainTabWindow> gTopTabWindow;
@@ -165,6 +189,11 @@ private:
   QPointer<QTabBar> mTabBar;
   QPointer<QStackedLayout> mStackedLayout;
   QPointer<QWidget> mWindowsCaptionSpacer;
+  QPointer<QWidget> mTitleBarButtonsSpacer;  // room for the macOS traffic lights
+  bool mTitleBandPressed = false;
+  QPoint mTitleBandPressPos;
+  bool mFocusScheduled = false;
+  bool mFocusResync = false;
   QPointer<QDockWidget> mKeyboardDock;
   QPoint dragPosition;
   bool isDraggingFramelessWindow = false;

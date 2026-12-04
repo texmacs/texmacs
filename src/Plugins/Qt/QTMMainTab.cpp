@@ -16,6 +16,7 @@
 #include "QTMMainTabWindow.hpp"
 
 #include <QWidget>
+#include <QEvent>
 
 static QTMMainTabWindow*
 findParentTabWindow (const QWidget *widget) {
@@ -56,6 +57,15 @@ QTMMainTab::setWindowOrTabIcon (const QIcon &icon) {
   mIcon = icon;
   setWindowIcon (icon);
   emit tabIconChanged (icon);
+}
+
+void
+QTMMainTab::changeEvent (QEvent *event) {
+  // setWindowModified () only reaches the platform for top-level windows;
+  // when embedded as a tab, the state is forwarded to the tab window.
+  if (event->type () == QEvent::ModifiedChange && !mBeingDestroyed)
+    emit tabModifiedChanged (isWindowModified ());
+  QMainWindow::changeEvent (event);
 }
 
 void

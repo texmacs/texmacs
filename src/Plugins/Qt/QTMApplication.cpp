@@ -22,9 +22,12 @@ QTMApplication::QTMApplication (int& argc, char** argv) :
 void QTMApplication::load() {
 #if QT_VERSION >= 0x060000 && defined(OS_MINGW)
   mUseNewToolbar = true;
-  mUseTabWindow = get_user_preference ("enable tab", "off") == "on";
 #else
   mUseNewToolbar = false;
+#endif
+#ifdef QTM_TAB_WINDOW_SUPPORTED
+  mUseTabWindow = get_user_preference ("enable tab", "off") == "on";
+#else
   mUseTabWindow = false;
 #endif
 

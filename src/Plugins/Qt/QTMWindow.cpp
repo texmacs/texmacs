@@ -142,17 +142,22 @@ QTMPlainWindow::closeEvent (QCloseEvent* event) {
 
 void 
 QTMPlainWindow::moveEvent (QMoveEvent* event) {
-  string name= from_qstring (windowTitle());
-  coord2 pos= from_qpoint (frameGeometry().topLeft());
-  notify_window_move (name, pos.x1, pos.x2);
+  // Embedded as a tab, the geometry is not the one of a window
+  if (isWindow ()) {
+    string name= from_qstring (windowTitle());
+    coord2 pos= from_qpoint (frameGeometry().topLeft());
+    notify_window_move (name, pos.x1, pos.x2);
+  }
   QMainWindow::moveEvent (event);
 }
 
 void 
 QTMPlainWindow::resizeEvent (QResizeEvent* event) {
-  string name= from_qstring (windowTitle());
-  coord2 sz= from_qsize (size());
-  notify_window_resize (name, sz.x1, sz.x2);
+  if (isWindow ()) {
+    string name= from_qstring (windowTitle());
+    coord2 sz= from_qsize (size());
+    notify_window_resize (name, sz.x1, sz.x2);
+  }
   QMainWindow::resizeEvent (event);
 }
 
@@ -182,19 +187,24 @@ QTMWindow::closeEvent (QCloseEvent* event) {
 
 void 
 QTMWindow::moveEvent (QMoveEvent* event) {
-  widget_rep* rep = qt_window_widget_rep::widget_from_qwidget(this);
-  string name= (rep != NULL ? static_cast<qt_widget_rep*>(rep)->get_nickname () : "QTMWindow");
-  coord2 pos= from_qpoint (frameGeometry().topLeft());
-  notify_window_move (name, pos.x1, pos.x2);
+  // Embedded as a tab, the geometry is not the one of a window
+  if (isWindow ()) {
+    widget_rep* rep = qt_window_widget_rep::widget_from_qwidget(this);
+    string name= (rep != NULL ? static_cast<qt_widget_rep*>(rep)->get_nickname () : "QTMWindow");
+    coord2 pos= from_qpoint (frameGeometry().topLeft());
+    notify_window_move (name, pos.x1, pos.x2);
+  }
   QMainWindow::moveEvent (event);
 }
 
 void 
 QTMWindow::resizeEvent (QResizeEvent* event) {
-  widget_rep* rep = qt_window_widget_rep::widget_from_qwidget(this);
-  string name= (rep != NULL ? static_cast<qt_widget_rep*>(rep)->get_nickname () : "QTMWindow");
-  coord2 sz= from_qsize (frameSize());
-  notify_window_resize (name, sz.x1, sz.x2);
+  if (isWindow ()) {
+    widget_rep* rep = qt_window_widget_rep::widget_from_qwidget(this);
+    string name= (rep != NULL ? static_cast<qt_widget_rep*>(rep)->get_nickname () : "QTMWindow");
+    coord2 sz= from_qsize (frameSize());
+    notify_window_resize (name, sz.x1, sz.x2);
+  }
   QMainWindow::resizeEvent (event);
 }
 

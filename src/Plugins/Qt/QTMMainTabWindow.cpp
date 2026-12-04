@@ -18,10 +18,13 @@
 
 #include "QTMOnscreenKeyboard.hpp"
 #include "QTMApplication.hpp"
+#include "QTMWidget.hpp"
 
 #include "scheme.hpp"
 
 #include <QMouseEvent>
+#include <QMenuBar>
+#include <QWindow>
 #include <QTabBar>
 #include <QApplication>
 #include <QPushButton>
@@ -67,7 +70,14 @@ static inline void applyWindowsAcrylicAndUnifiedToolbar(QWidget* widget) { (void
 #endif
 
 #ifdef OS_MACOS
-void applyMacOSUnifiedBar(QWidget* widget);
+#include "MacOS/mac_utilities.h"
+
+// Horizontal room kept free after the traffic light buttons, and on the left
+// of the tabs when the buttons are hidden (native full screen)
+static constexpr int MacTitleBarButtonsMargin = 8;
+static constexpr int MacTitleBarEdgeMargin = 6;
+// Used until the native buttons can be measured
+static constexpr int MacTitleBarButtonsFallbackWidth = 78;
 #endif
 
 QPointer<QTMMainTabWindow> QTMMainTabWindow::gTopTabWindow = nullptr;
@@ -77,7 +87,24 @@ class QTMLeftAlignedTabBar : public QTabBar {
 public:
   using QTabBar::QTabBar;
 
+  int maximumTabWidth = 0; // 0: no limit
+
 protected:
+  // Extra room around the text drawn by paintEvent
+  static constexpr int TextLeftPadding = 6;
+  static constexpr int TextRightPadding = 4;
+
+  QSize tabSizeHint(int index) const override {
+    QSize s = QTabBar::tabSizeHint(index);
+    if (!expanding()) {
+      // Tabs keep their size hint: make it account for the text padding
+      s.rwidth() += TextLeftPadding + TextRightPadding;
+      if (maximumTabWidth > 0 && s.width() > maximumTabWidth)
+        s.setWidth(maximumTabWidth);
+    }
+    return s;
+  }
+
   void paintEvent(QPaintEvent *event) override {
     Q_UNUSED(event);
 
@@ -106,7 +133,7 @@ protected:
       painter.drawControl(QStyle::CE_TabBarTabShape, option);
 
       QRect textRect = style()->subElementRect(QStyle::SE_TabBarTabText, &option, this);
-      textRect.adjust(6, 0, -4, 0);
+      textRect.adjust(TextLeftPadding, 0, -TextRightPadding, 0);
 
 #ifdef OS_MINGW
       // on windows, the text has a smaller font
@@ -120,7 +147,10 @@ protected:
       painter.setPen(option.palette.color(isEnabled() ? QPalette::Normal : QPalette::Disabled,
                                           QPalette::WindowText));
 #endif
-      painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, option.text);
+      // Elide for the font and the room actually used for the text
+      const QString text = painter.fontMetrics().elidedText(
+        tabText(i), elideMode(), textRect.width());
+      painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, text);
     }
   }
 };
@@ -152,20 +182,38 @@ QTMMainTabWindow::~QTMMainTabWindow() {
 
 QTMMainTabWindow::QTMMainTabWindow() {
 #ifdef OS_MACOS
-  this->setUnifiedTitleAndToolBarOnMac(true);
-  applyMacOSUnifiedBar(this);
-  mCentralContainer = this;
-#else // OS_MACOS
+  /*
+    The header row (tabs) is drawn inside the title bar band, like in
+    Safari or Xcode: the client area extends below a transparent title bar
+    and the header reserves room for the traffic light buttons.  Since we
+    lay out this band ourselves, the safe area margins of the title bar
+    must not be added to the contents margins of the window.
+  */
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+  setWindowFlag(Qt::ExpandedClientAreaHint, true);
+  setWindowFlag(Qt::NoTitleBarBackgroundHint, true);
+#endif
+  setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+#endif // OS_MACOS
+
   mCentralContainer = new QWidget(this);
   mCentralLayout = new QVBoxLayout(mCentralContainer);
   mCentralLayout->setContentsMargins(0, 0, 0, 0);
   mCentralLayout->setSpacing(0);
 
   mHeader = new QWidget(mCentralContainer);
+  mHeader->setObjectName("mainTabWindowHeader");
   mHeaderLayout = new QHBoxLayout(mHeader);
   mHeaderLayout->setContentsMargins(0, 0, 0, 0);
   mHeaderLayout->setSpacing(0);
-#endif // OS_MACOS
+
+#ifdef OS_MACOS
+  mTitleBarButtonsSpacer = new QWidget(mHeader);
+  mTitleBarButtonsSpacer->setObjectName("mainTabWindowButtonsSpacer");
+  mTitleBarButtonsSpacer->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+  mTitleBarButtonsSpacer->setFixedWidth(MacTitleBarButtonsFallbackWidth);
+  mHeaderLayout->addWidget(mTitleBarButtonsSpacer);
+#endif
 
 #ifdef OS_MINGW
   // add a spacer of a few pixel
@@ -186,16 +234,31 @@ QTMMainTabWindow::QTMMainTabWindow() {
   mHeaderLayout->addWidget(mIconSpacerRight);
 #endif
 
-  mTabBar = new QTMLeftAlignedTabBar(mCentralContainer);
+  QTMLeftAlignedTabBar* tabBar = new QTMLeftAlignedTabBar(mCentralContainer);
+  mTabBar = tabBar;
   mTabBar->setTabsClosable(false);
   mTabBar->setMovable(false);
   mTabBar->setUsesScrollButtons(false);
   mTabBar->setElideMode(Qt::ElideRight);
   mTabBar->setObjectName("mainTabWindowTabs");
+#ifdef OS_MACOS
+  // Keep free space after the tabs: it is the part of the title bar band
+  // which moves (and zooms) the window.  The document mode makes the macOS
+  // style align the tabs on the left instead of centering them.
+  mTabBar->setExpanding(false);
+  mTabBar->setDocumentMode(true);
+  tabBar->maximumTabWidth = DefaultMaxTabWidth;
+  // The macOS style adds layout margins around tab bars, which would make
+  // the header taller than the tabs and misalign them with the traffic lights
+  mTabBar->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+#endif
 
   mBackButton = new QPushButton(QString::fromUtf8("\u2190"), mCentralContainer);
   mBackButton->setObjectName("BackButton");
   mBackButton->setVisible(false);
+#ifdef OS_MACOS
+  mBackButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+#endif
   connect(mBackButton, &QPushButton::clicked,
           this, &QTMMainTabWindow::onBackButtonClicked);
 
@@ -205,10 +268,8 @@ QTMMainTabWindow::QTMMainTabWindow() {
 
   mTabBar->setProperty("tmSingleTab", true);
 
-#ifndef OS_MACOS
   mHeaderLayout->addWidget(mBackButton, 0, Qt::AlignVCenter);
   mHeaderLayout->addWidget(mTabBar, 1);
-#endif
 
 #if defined(OS_MINGW)
   mWindowsCaptionSpacer = new QWidget(mHeader);
@@ -219,13 +280,9 @@ QTMMainTabWindow::QTMMainTabWindow() {
   mHeaderLayout->addWidget(mWindowsCaptionSpacer);
 #endif
 
-#ifdef OS_MACOS
-  setCentralWidget(mStackHost);
-#else
   mCentralLayout->addWidget(mHeader);
   mCentralLayout->addWidget(mStackHost, 1);
   setCentralWidget(mCentralContainer);
-#endif
 
   /*
     We do not delete the tab window ourselves.
@@ -270,8 +327,12 @@ QTMMainTabWindow::QTMMainTabWindow() {
   applyWindowsAcrylicAndUnifiedToolbar(this);
 #endif
 #elif defined(OS_MACOS)
-    show();
-   applyMacOSUnifiedBar(this);
+  // Create the native window now so that the title bar can be configured
+  // and measured; the window is shown together with its first tab (see
+  // showWidget), which avoids flashing an empty window at startup or at the
+  // center of the screen when a tab is dragged out.
+  mac_setup_tab_window_title_bar(this);
+  updateTitleBarLayout();
 #else
   show();
 #endif
@@ -282,18 +343,7 @@ QTMMainTabWindow::QTMMainTabWindow() {
 }
 
 void QTMMainTabWindow::resizeEvent(QResizeEvent *event) {
-  Q_UNUSED(event);
   QMainWindow::resizeEvent(event);
-
-#ifdef OS_MACOS
-  // set the position and size of mTabBar
-  if (mTabBar != nullptr) {
-    // mTabBar->setGeometry(0, 0, width(), mTabBar->height());
-    // 100 px for the window controls
-    const int controlsWidth = 100;
-    mTabBar->setGeometry(controlsWidth, 0, width() - controlsWidth, mTabBar->height());
-  }
-#endif
 
   // update the dock max height if exist
   if (mKeyboardDock != nullptr) {
@@ -303,11 +353,57 @@ void QTMMainTabWindow::resizeEvent(QResizeEvent *event) {
 }
 
 void QTMMainTabWindow::showEvent(QShowEvent *event) {
-  Q_UNUSED(event);
+  QMainWindow::showEvent(event);
 #ifdef OS_MACOS
-  applyMacOSUnifiedBar(this);
+  // The native window may have been recreated by Qt in the meantime
+  mac_setup_tab_window_title_bar(this);
+  updateTitleBarLayout();
 #endif
   attachKeyboard();
+}
+
+void QTMMainTabWindow::changeEvent(QEvent *event) {
+  QMainWindow::changeEvent(event);
+#ifdef OS_MACOS
+  if (event->type() == QEvent::WindowStateChange) {
+    // Entering or leaving the native full screen mode hides or shows the
+    // title bar together with the traffic lights.  Qt reports the change at
+    // the end of the transition; measure again once AppKit is done.
+    updateTitleBarLayout();
+    QPointer<QTMMainTabWindow> self(this);
+    QTimer::singleShot(0, this, [self]() {
+      if (self) self->updateTitleBarLayout();
+    });
+  }
+#endif
+}
+
+void QTMMainTabWindow::updateTitleBarLayout() {
+#ifdef OS_MACOS
+  if (mHeader == nullptr || mTitleBarButtonsSpacer == nullptr) return;
+  int titleBarHeight = 0, buttonsRight = 0;
+  if (!mac_title_bar_metrics(this, titleBarHeight, buttonsRight)) return;
+  const int inset = (buttonsRight > 0)
+                  ? buttonsRight + MacTitleBarButtonsMargin
+                  : MacTitleBarEdgeMargin;
+  if (mTitleBarButtonsSpacer->minimumWidth() != inset)
+    mTitleBarButtonsSpacer->setFixedWidth(inset);
+  // The header covers at least the whole title bar band, so that the
+  // document never goes below the traffic lights.
+  if (mHeader->minimumHeight() != titleBarHeight)
+    mHeader->setMinimumHeight(titleBarHeight);
+#endif
+}
+
+QRect QTMMainTabWindow::headerRect() const {
+  // Header row (back button, tabs, title bar band on macOS) in the
+  // coordinates of this window
+  if (mHeader != nullptr && mHeader->isVisible())
+    return QRect(mHeader->mapTo(this, QPoint(0, 0)), mHeader->size());
+  if (mTabBar != nullptr)
+    return QRect(QPoint(0, mTabBar->mapTo(this, QPoint(0, 0)).y()),
+                 QSize(width(), mTabBar->height()));
+  return QRect();
 }
 
 void QTMMainTabWindow::closeEvent(QCloseEvent *event) {
@@ -367,6 +463,25 @@ bool QTMMainTabWindow::eventFilterWindow(QObject *obj, QEvent *event) {
     onWindowActivated();
   }
 
+#ifdef OS_MACOS
+  // Mouse events reaching the window itself come from the empty parts of
+  // the header (e.g. around the traffic lights): they act as a title bar.
+  switch (event->type()) {
+  case QEvent::MouseButtonPress:
+  case QEvent::MouseButtonDblClick:
+    if (headerRect().contains(static_cast<QMouseEvent *>(event)->pos()) &&
+        handleTitleBandMouseEvent(event))
+      return true;
+    break;
+  case QEvent::MouseMove:
+  case QEvent::MouseButtonRelease:
+    if (mTitleBandPressed && handleTitleBandMouseEvent(event)) return true;
+    break;
+  default:
+    break;
+  }
+#endif
+
   // 1. Detect Mouse Press in empty tab space (frameless fallback only)
   if (isFrameless && mTabBar != nullptr && event->type() == QEvent::MouseButtonPress) {
     QMouseEvent *mouseEvent = static_cast<QMouseEvent *>(event);
@@ -416,7 +531,70 @@ bool QTMMainTabWindow::eventFilterWindow(QObject *obj, QEvent *event) {
   return QMainWindow::eventFilter(obj, event);
 }
 
+#ifdef OS_MACOS
+/*
+  The client area extends below the transparent title bar, so AppKit no
+  longer moves or zooms the window when the empty parts of the title bar
+  band are dragged or double clicked: do it ourselves.  The system move is
+  only started once the mouse really moves, so that plain clicks and double
+  clicks are delivered normally.
+*/
+bool QTMMainTabWindow::handleTitleBandMouseEvent(QEvent *event) {
+  QMouseEvent *mouseEvent = static_cast<QMouseEvent *>(event);
+  switch (event->type()) {
+  case QEvent::MouseButtonPress:
+    if (mouseEvent->button() != Qt::LeftButton) return false;
+    mTitleBandPressed = true;
+    mTitleBandPressPos = event_global_pos(mouseEvent);
+    return true;
+  case QEvent::MouseMove:
+    if (!mTitleBandPressed) return false;
+    if (!(mouseEvent->buttons() & Qt::LeftButton)) {
+      mTitleBandPressed = false;
+      return false;
+    }
+    if ((event_global_pos(mouseEvent) - mTitleBandPressPos).manhattanLength()
+        < QApplication::startDragDistance())
+      return true;
+    mTitleBandPressed = false;
+    if (windowHandle() != nullptr) windowHandle()->startSystemMove();
+    return true;
+  case QEvent::MouseButtonRelease:
+    if (!mTitleBandPressed) return false;
+    mTitleBandPressed = false;
+    return true;
+  case QEvent::MouseButtonDblClick:
+    if (mouseEvent->button() != Qt::LeftButton) return false;
+    mTitleBandPressed = false;
+    mac_title_bar_double_click(this);
+    return true;
+  default:
+    return false;
+  }
+}
+#endif
+
 bool QTMMainTabWindow::eventFilterTabBar(QObject *obj, QEvent *event) {
+#ifdef OS_MACOS
+  // The free space after the tabs belongs to the title bar band
+  if (mTabBar != nullptr) {
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+      if (mTabBar->tabAt(static_cast<QMouseEvent *>(event)->pos()) == -1 &&
+          handleTitleBandMouseEvent(event))
+        return true;
+      break;
+    case QEvent::MouseMove:
+    case QEvent::MouseButtonRelease:
+      if (mTitleBandPressed && handleTitleBandMouseEvent(event)) return true;
+      break;
+    default:
+      break;
+    }
+  }
+#endif
+
 #if defined(OS_MINGW)
   if (event->type() == QEvent::MouseButtonDblClick) {
     QMouseEvent *mouseEvent = static_cast<QMouseEvent *>(event);
@@ -464,6 +642,7 @@ void QTMMainTabWindow::showWidget(QTMMainTab *widget) {
   if (existingIndex != -1) {
     mTabBar->setCurrentIndex(existingIndex);
     mStackedLayout->setCurrentWidget(widget);
+    if (!isVisible()) show();
     activateWindow();
     raise();
     return;
@@ -478,8 +657,10 @@ void QTMMainTabWindow::showWidget(QTMMainTab *widget) {
   widget->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
   widget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
-  const int tabIndex = mTabBar->addTab(widget->windowIcon(), widget->windowTitle());
+  // Page first, tab afterwards: adding the first tab emits currentChanged,
+  // whose handler expects the page to be in the stack already.
   mStackedLayout->addWidget(widget);
+  const int tabIndex = mTabBar->addTab(widget->windowIcon(), widget->windowTitle());
   mTabBar->setCurrentIndex(tabIndex);
   mStackedLayout->setCurrentWidget(widget);
 
@@ -492,6 +673,9 @@ void QTMMainTabWindow::showWidget(QTMMainTab *widget) {
 
     connect(widget, &QTMMainTab::tabIconChanged,
       this, &QTMMainTabWindow::onTabIconChangedFromSender, Qt::UniqueConnection);
+
+    connect(widget, &QTMMainTab::tabModifiedChanged,
+      this, &QTMMainTabWindow::onTabModifiedChangedFromSender, Qt::UniqueConnection);
 
   // Create a custom close button for this tab
   QPushButton* closeBtn = new QPushButton(mTabBar);
@@ -514,6 +698,49 @@ void QTMMainTabWindow::showWidget(QTMMainTab *widget) {
   mTabBar->setTabButton(tabIndex, QTabBar::LeftSide, nullptr);
 
   onTabBarCountChange();
+  updateWindowTitle();
+
+  // On macOS, new tab windows are only shown together with their first tab
+  if (!isVisible()) show();
+}
+
+QTMMainTab *QTMMainTabWindow::currentTab() const {
+  if (mStackedLayout == nullptr) return nullptr;
+  return qobject_cast<QTMMainTab *>(mStackedLayout->currentWidget());
+}
+
+bool QTMMainTabWindow::isInBackgroundTab(const QWidget *widget) {
+  for (const QWidget *w = widget; w != nullptr; w = w->parentWidget()) {
+    const QTMMainTab *tab = qobject_cast<const QTMMainTab *>(w);
+    if (tab == nullptr) continue;
+    QPointer<QTMMainTabWindow> tabWindow = tab->parentTabWindow();
+    return tabWindow != nullptr && tabWindow->currentTab() != tab;
+  }
+  return false;
+}
+
+/*
+  Removes the tab at the given index from the tab bar and the stack, and
+  returns its page.  The page has to leave the stack *before* the tab leaves
+  the tab bar: QTabBar::removeTab emits currentChanged, whose handler selects
+  the page with the same index in the stack, so both containers must already
+  agree at that point.  (Otherwise, closing a tab on the left of the current
+  one displayed the wrong document.)
+*/
+QTMMainTab *QTMMainTabWindow::takeTabAt(int index) {
+  if (mTabBar == nullptr || mStackedLayout == nullptr) return nullptr;
+  if (index < 0 || index >= mStackedLayout->count() ||
+      index >= mTabBar->count()) return nullptr;
+
+  QWidget *page = mStackedLayout->widget(index);
+  QTMMainTab *tab = qobject_cast<QTMMainTab *>(page);
+  if (page != nullptr) disconnect(page, nullptr, this, nullptr);
+  QWidget *closeButton = mTabBar->tabButton(index, QTabBar::RightSide);
+
+  if (page != nullptr) mStackedLayout->removeWidget(page);
+  mTabBar->removeTab(index);
+  if (closeButton != nullptr) closeButton->deleteLater();
+  return tab;
 }
 
 void QTMMainTabWindow::removeWidget(QTMMainTab *widget) {
@@ -522,18 +749,23 @@ void QTMMainTabWindow::removeWidget(QTMMainTab *widget) {
   const int index = mStackedLayout->indexOf(widget);
   if (index == -1) return;
 
-  QWidget* closeButton = mTabBar->tabButton(index, QTabBar::RightSide);
-  mTabBar->removeTab(index);
-  mStackedLayout->removeWidget(widget);
+  takeTabAt(index);
   if (!widget->isBeingDestroyed()) {
     widget->hide();
     widget->setParent(nullptr);
     widget->setProperty("tmCloseRequestPending", false);
   }
-  if (closeButton != nullptr) closeButton->deleteLater();
 
   if (mTabBar->count() > 0 && mTabBar->currentIndex() == -1) {
     mTabBar->setCurrentIndex(0);
+  }
+
+  // When a window is closed, TeXmacs makes some other view current, which
+  // may be the one of a background tab: make the visible document current
+  // again.
+  if (mTabBar->count() > 0) {
+    mFocusResync = true;
+    scheduleFocusCurrentTab();
   }
 
   onTabBarCountChange();
@@ -574,6 +806,21 @@ void QTMMainTabWindow::tabTitleChanged(QTMMainTab *widget, QString title) {
   if (mStackedLayout == nullptr || mTabBar == nullptr) return;
   int index = mStackedLayout->indexOf(widget);
   if (index != -1) mTabBar->setTabText(index, title);
+  if (widget != nullptr && widget == currentTab()) updateWindowTitle();
+}
+
+/*
+  The title of the tab window (used by the window list of the system, e.g.
+  Mission Control, the Window menu or the task bar) and its modified state
+  (dot in the close button on macOS) follow the current tab.
+*/
+void QTMMainTabWindow::updateWindowTitle() {
+  QTMMainTab *tab = currentTab();
+  if (tab == nullptr || tab->isBeingDestroyed()) return;
+  QString title = tab->windowTitle();
+  title.remove("[*]");
+  setWindowTitle(title + "[*]");
+  setWindowModified(tab->isWindowModified());
 }
 
 void QTMMainTabWindow::closeAndSetTopTabWindow() {
@@ -680,6 +927,7 @@ void QTMMainTabWindow::refreshBackButtonState() {
 
 void QTMMainTabWindow::handleTabBarMousePress(QMouseEvent *event) {
   if (mTabBar == nullptr) return;
+  if (event->button() != Qt::LeftButton) return;
 
   if (mTabBar->count() == 1) {
     mDragState.isMovingWindow = true;
@@ -688,19 +936,25 @@ void QTMMainTabWindow::handleTabBarMousePress(QMouseEvent *event) {
     mDragState.movingTabIndex = 0;
     QRect firstTabRect = mTabBar->tabRect(0);
     mDragState.movingTabStartPos = event->pos() - firstTabRect.topLeft();
+    // This window follows the mouse: keep the grabbed point under it
+    mDragState.grabOffset = mTabBar->mapTo(this, event->pos());
   } else {
     int x = event->pos().x();
     int y = event->pos().y();
     int tabBarWidth = mTabBar->width();
     int tabBarHeight = mTabBar->height();
-    if (event->button() == Qt::LeftButton && 
-        x >= 0 && y >= 0 && x < tabBarWidth && y < tabBarHeight) {
+    if (x >= 0 && y >= 0 && x < tabBarWidth && y < tabBarHeight) {
       int pressedTabIndex = mTabBar->tabAt(QPoint(x, y));
       if (pressedTabIndex != -1) {
         mDragState.isMovingTab = true;
         mDragState.movingTabIndex = pressedTabIndex;
         QRect pressedTabRect = mTabBar->tabRect(pressedTabIndex);
         mDragState.movingTabStartPos = event->pos() - pressedTabRect.topLeft();
+        // Once detached, the tab becomes the first tab of a new window with
+        // the same header layout as this one
+        mDragState.grabOffset =
+          mTabBar->mapTo(this, mTabBar->tabRect(0).topLeft()) +
+          mDragState.movingTabStartPos;
       }
     }
   }
@@ -725,20 +979,29 @@ void QTMMainTabWindow::handleTabBarMouseMove(QMouseEvent *event) {
         mDragState.reset();
         return;
       }
-      QTMMainTab *widgetToMove =
-        qobject_cast<QTMMainTab *>(mStackedLayout->widget(mDragState.movingTabIndex));
+      if (qobject_cast<QTMMainTab *>(
+            mStackedLayout->widget(mDragState.movingTabIndex)) == nullptr) {
+        mDragState.reset();
+        return;
+      }
+      QPointer<QTMMainTabWindow> newWindow = new QTMMainTabWindow();
+      mDragState.newTabWindow = newWindow;
+      QTMMainTab *widgetToMove = takeTabAt(mDragState.movingTabIndex);
       if (widgetToMove == nullptr) {
         mDragState.reset();
         return;
       }
-      mDragState.newTabWindow = new QTMMainTabWindow();
-      disconnect(widgetToMove, nullptr, this, nullptr);
-      QWidget* closeButton = mTabBar->tabButton(mDragState.movingTabIndex, QTabBar::RightSide);
-      mTabBar->removeTab(mDragState.movingTabIndex);
-      mStackedLayout->removeWidget(widgetToMove);
       widgetToMove->setParent(nullptr);
-      if (closeButton != nullptr) closeButton->deleteLater();
-      mDragState.newTabWindow->showWidget(widgetToMove);
+      newWindow->move(event_global_pos(event) - mDragState.grabOffset);
+#ifdef OS_MACOS
+      // Do not take the activation while the mouse is still dragging the
+      // tab; the new window is activated when the tab is dropped.
+      newWindow->setAttribute(Qt::WA_ShowWithoutActivating, true);
+#endif
+      newWindow->showWidget(widgetToMove);
+#ifdef OS_MACOS
+      if (newWindow) newWindow->setAttribute(Qt::WA_ShowWithoutActivating, false);
+#endif
       onTabBarCountChange();
       mDragState.isMovingTab = false;
       mDragState.isMovingWindow = true;
@@ -758,41 +1021,39 @@ void QTMMainTabWindow::handleTabBarMouseMove(QMouseEvent *event) {
   }
   
   if (mDragState.isMovingWindow) {
-    const QPoint globalPos = event_global_pos(event);
-    int globalX = globalPos.x();
-    int globalY = globalPos.y();
-    globalX -= mDragState.movingTabStartPos.x();
-    globalY -= mDragState.movingTabStartPos.y();
-
     if (mDragState.newTabWindow) {
-      mDragState.newTabWindow->move(globalX, globalY);
+      mDragState.newTabWindow->move(event_global_pos(event) - mDragState.grabOffset);
     }
-    
+
     updateDropTargetHover(event);
   }
 }
 
 void QTMMainTabWindow::updateDropTargetHover(QMouseEvent *event) {
-  QTMMainTabWindow *tabWindow = nullptr;
   mDragState.targetTabWindow = nullptr;
-  
+  const QPoint globalPos = event_global_pos(event);
+
   for (QWidget *tabWidget : QApplication::topLevelWidgets()) {
-    tabWindow = qobject_cast<QTMMainTabWindow *>(tabWidget);
+    QTMMainTabWindow *tabWindow = qobject_cast<QTMMainTabWindow *>(tabWidget);
     if (tabWindow == nullptr || !tabWindow->isVisible() || tabWindow->mTabBar == nullptr) continue;
 
-    QPoint globalPos = event_global_pos(event);
-    QPoint localPos = tabWindow->mapFromGlobal(globalPos);
-    QRect tabBarRect = tabWindow->mTabBar->rect();
-    tabBarRect.setWidth(tabWindow->width());
+    // The whole header row of the other window is a drop target
+    const QPoint localPos = tabWindow->mapFromGlobal(globalPos);
+    QRect dropRect = tabWindow->headerRect();
+    dropRect.setLeft(0);
+    dropRect.setWidth(tabWindow->width());
 
-    if (tabWindow && tabWindow != mDragState.newTabWindow && 
-        tabBarRect.contains(localPos)) {
+    if (mDragState.targetTabWindow == nullptr &&
+        tabWindow != mDragState.newTabWindow &&
+        dropRect.contains(localPos)) {
       if (DEBUG_QT_WIDGETS) cout << "mouse is over another tab bar" << LF;
       mDragState.targetTabWindow = tabWindow;
-      tabWindow->setHoverStyle();
-      break;
+      if (!tabWindow->mTabBar->property("tmTabDragHover").toBool())
+        tabWindow->setHoverStyle();
     }
-    tabWindow->setDefaultStyle();
+    else if (tabWindow->mTabBar->property("tmTabDragHover").toBool()) {
+      tabWindow->setDefaultStyle();
+    }
   }
 }
 
@@ -821,24 +1082,23 @@ void QTMMainTabWindow::handleTabBarMouseRelease() {
       return;
     }
 
-    QTMMainTab *widgetToMove = qobject_cast<QTMMainTab *>(
-      sourceTabWindow->mStackedLayout->widget(sourceIndex));
-    if (widgetToMove == nullptr) {
+    if (qobject_cast<QTMMainTab *>(
+          sourceTabWindow->mStackedLayout->widget(sourceIndex)) == nullptr) {
       mDragState.targetTabWindow->setDefaultStyle();
       mDragState.reset();
       return;
     }
-    disconnect(widgetToMove, nullptr, sourceTabWindow.data(), nullptr);
-    QWidget* closeButton = sourceTabWindow->mTabBar->tabButton(sourceIndex, QTabBar::RightSide);
-    sourceTabWindow->mTabBar->removeTab(sourceIndex);
-    sourceTabWindow->mStackedLayout->removeWidget(widgetToMove);
-    widgetToMove->setParent(nullptr);
-    if (closeButton != nullptr) closeButton->deleteLater();
-    mDragState.targetTabWindow->showWidget(widgetToMove);
-    mDragState.targetTabWindow->setDefaultStyle();
-    mDragState.targetTabWindow->activateWindow();
+    QPointer<QTMMainTabWindow> targetTabWindow = mDragState.targetTabWindow;
+    QTMMainTab *widgetToMove = sourceTabWindow->takeTabAt(sourceIndex);
+    if (widgetToMove != nullptr) {
+      widgetToMove->setParent(nullptr);
+      targetTabWindow->showWidget(widgetToMove);
+    }
+    targetTabWindow->setDefaultStyle();
+    targetTabWindow->raise();
+    targetTabWindow->activateWindow();
     mDragState.targetTabWindow = nullptr;
-    
+
     if (sourceTabWindow) {
       sourceTabWindow->onTabBarCountChange();
       if (sourceTabWindow->mTabBar && sourceTabWindow->mTabBar->count() == 0) {
@@ -847,8 +1107,13 @@ void QTMMainTabWindow::handleTabBarMouseRelease() {
       }
     }
   }
+  else if (mDragState.newTabWindow && mDragState.newTabWindow != this) {
+    // A tab was dragged out into its own window: activate it now
+    mDragState.newTabWindow->raise();
+    mDragState.newTabWindow->activateWindow();
+  }
 
-  mDragState.newTabWindow = nullptr;
+  mDragState.reset();
 }
 
 #if defined(OS_MINGW) || defined(OS_MACOS)
@@ -1038,9 +1303,105 @@ void QTMMainTabWindow::onBackButtonClicked() {
   if (self) self->refreshBackButtonState();
 }
 
+#ifdef OS_MACOS
+/*
+  With a native menu bar, the QMenuBar of each tab is attached to the tab
+  window; the one attached last is displayed.  Re-attach the menu bar of the
+  current tab (this is what QMenuBar does when it is reparented).
+*/
+static void
+activateNativeMenuBar (QTMMainTab *tab) {
+  if (tab == nullptr || tab->isBeingDestroyed()) return;
+  QMenuBar *menuBar = qobject_cast<QMenuBar *>(tab->menuWidget());
+  if (menuBar == nullptr || !menuBar->isNativeMenuBar()) return;
+  QEvent event(QEvent::ParentChange);
+  QCoreApplication::sendEvent(menuBar, &event);
+}
+#endif
+
 void QTMMainTabWindow::onCurrentTabChanged(int index) {
-  if (mStackedLayout != nullptr) mStackedLayout->setCurrentIndex(index);
+  if (mStackedLayout != nullptr && index >= 0 && index < mStackedLayout->count())
+    mStackedLayout->setCurrentIndex(index);
   refreshBackButtonState();
+  updateWindowTitle();
+#ifdef OS_MACOS
+  activateNativeMenuBar(currentTab());
+#endif
+  scheduleFocusCurrentTab();
+}
+
+/*
+  When the current tab changes, the keyboard focus must go to the document
+  shown in the new tab: otherwise it stays on (or near) the hidden tab and
+  TeXmacs keeps considering the previous document as the current one.
+*/
+void QTMMainTabWindow::scheduleFocusCurrentTab() {
+  if (mFocusScheduled) return;
+  mFocusScheduled = true;
+  QPointer<QTMMainTabWindow> self(this);
+  QTimer::singleShot(0, this, [self]() {
+    if (!self) return;
+    self->mFocusScheduled = false;
+    self->focusCurrentTab();
+  });
+}
+
+void QTMMainTabWindow::focusCurrentTab() {
+  QTMMainTab *tab = currentTab();
+  if (tab == nullptr || tab->isBeingDestroyed() || !tab->isVisible()) return;
+
+  // While a tab is being dragged, wait until the mouse is released
+  if (QApplication::mouseButtons() != Qt::NoButton) {
+    QPointer<QTMMainTabWindow> self(this);
+    QTimer::singleShot(100, this, [self]() {
+      if (self) self->scheduleFocusCurrentTab();
+    });
+    return;
+  }
+
+  const bool resync = mFocusResync;
+  mFocusResync = false;
+
+  // The editor canvas of the tab (for documents)
+  QTMWidget *canvas = QTMWidget::getLastFocusedWidget();
+  if (canvas == nullptr || !tab->isAncestorOf(canvas) || !canvas->isVisible()) {
+    canvas = nullptr;
+    const QList<QTMWidget *> canvases = tab->findChildren<QTMWidget *>();
+    for (QTMWidget *c : canvases) {
+      if (c->isVisible() && c->focusPolicy() != Qt::NoFocus) {
+        canvas = c;
+        break;
+      }
+    }
+  }
+
+  QWidget *focused = QApplication::focusWidget();
+  if (focused != nullptr && tab->isAncestorOf(focused)) {
+    if (qobject_cast<QTMWidget *>(focused) != nullptr) {
+      // The focus did not move, so TeXmacs gets no focus notification:
+      // trigger one, so that the visible document becomes current again.
+      if (resync && isActiveWindow()) {
+        focused->clearFocus();
+        focused->setFocus(Qt::OtherFocusReason);
+      }
+      return;
+    }
+    // The focus only landed here because Qt moved it along the focus chain
+    // (e.g. on a tool bar) when the previous tab was hidden: give it to the
+    // document instead.  Dialogs (no canvas) keep their focus.
+    if (canvas == nullptr) return;
+  }
+
+  QWidget *target = canvas;
+  if (target == nullptr) {
+    QWidget *w = tab->focusWidget();
+    if (w != nullptr && w != tab && tab->isAncestorOf(w) &&
+        w->isVisible() && w->isEnabled())
+      target = w;
+  }
+  // Does not activate the window: if it is inactive, the widget will receive
+  // the focus when the window becomes active.
+  if (target != nullptr) target->setFocus(Qt::OtherFocusReason);
 }
 
 void QTMMainTabWindow::onWindowOrTabClosed() {
@@ -1060,6 +1421,11 @@ void QTMMainTabWindow::onTabIconChangedFromSender(const QIcon &icon) {
   if (widget == nullptr || mStackedLayout == nullptr || mTabBar == nullptr) return;
   const int index = mStackedLayout->indexOf(widget);
   if (index != -1) mTabBar->setTabIcon(index, icon);
+}
+
+void QTMMainTabWindow::onTabModifiedChangedFromSender(bool modified) {
+  QTMMainTab *widget = qobject_cast<QTMMainTab *>(sender());
+  if (widget != nullptr && widget == currentTab()) setWindowModified(modified);
 }
 
 void QTMMainTabWindow::onCloseButtonClicked() {
