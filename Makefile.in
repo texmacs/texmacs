@@ -56,9 +56,6 @@ SIGN = misc/admin/sign_update
 ###############################################################################
 
 TEXMACS: SAFE_TEXMACS_REV EMPTY_DIRS @MKGUILE@
-	if test "$(TEXMACS_DEPS)" != "no"; then \
-		cd src; $(MAKE) -f makefile deps; \
-	fi
 	cd src; $(MAKE) -r -f makefile
 	$(MAKE) -f Makefile PLUGINS
 	$(MAKE) -f Makefile EX_PLUGINS
@@ -73,9 +70,6 @@ TEXMACS: SAFE_TEXMACS_REV EMPTY_DIRS @MKGUILE@
 	@echo dynamic TeXmacs has been successfully compiled
 
 STATIC_TEXMACS: SAFE_TEXMACS_REV EMPTY_DIRS 
-	if test "$(TEXMACS_DEPS)" != "no"; then \
-		cd src; $(MAKE) -f makefile deps; \
-	fi
 	cd src; $(MAKE) -r -f makefile link=static CFLAGS=-D__TMSTATIC__
 	$(MAKE) -f Makefile PLUGINS
 	$(MAKE) -f Makefile EX_PLUGINS
@@ -605,9 +599,6 @@ ANDROID_PACKAGE_DIR = ../distr/android
 ANDROID_BUILD_DIR = ../distr/TeXmacs-Android
 
 ANDROID_LIBTEXMACS: @MKGUILE@ EMPTY_DIRS
-	if test "$(TEXMACS_DEPS)" != "no"; then \
-		cd src; $(MAKE) -f makefile deps; \
-	fi
 	cd src; $(MAKE) -r -f makefile link=static Objects/libtexmacs.a
 	$(CP) plugins $(tmdir)
 	$(RM) $(tmdir)/plugins/*/Makefile
