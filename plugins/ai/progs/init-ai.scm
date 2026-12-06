@@ -192,14 +192,15 @@
 (define (focus-session-language*)
   (string-downcase (focus-session-language)))
 
-(tm-menu (focus-extra-icons t)
-  (:require (in? (focus-session-language*) (list "albert"))) ;;(ai-models)))
-  (dynamic (former t))
-  (mini #t
-    //
-    (=> (eval (get-preference (string-append (focus-session-language*)
-					     " ai-agents interlocutor")))
-        (dynamic (focus-ai-agents-interlocutor (focus-session-language*))))))
+(when (not (defined? 'has-albert?))
+  (tm-menu (focus-extra-icons t)
+    (:require (in? (focus-session-language*) (list "albert"))) ;;(ai-models)))
+    (dynamic (former t))
+    (mini #t
+      //
+      (=> (eval (get-preference (string-append (focus-session-language*)
+					       " ai-agents interlocutor")))
+          (dynamic (focus-ai-agents-interlocutor (focus-session-language*)))))))
 
 (tm-define (has-albert?)
   (!= (get-preference "albert api key") ""))
