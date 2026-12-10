@@ -463,7 +463,7 @@ qt_popup_widget_rep::tooltip_window_widget (string s) {
   qwid->setWindowFlags (Qt::ToolTip | Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
   QSize sh = qwid->sizeHint ();
   if (sh.isValid () && sh.width () > 0 && sh.height () > 0) {
-    qwid->setFixedSize (sh);
+    qwid->resize (sh);
   }
   return this;
 }
