@@ -72,11 +72,11 @@ public:
 /*!
  */
 class event_queue {
-  list<queued_event> q;
+  array<queued_event> q;
+  int head;
   event_queue (const event_queue& q2);  // = delete;
   event_queue& operator= (const event_queue& q2); // = delete;
-  
-  unsigned int n;  // ugly internal counter to avoid traversal of list in N(q)
+
 public:
   event_queue();
   

@@ -1434,31 +1434,93 @@ void clear_pending_commands () {
  * Queued events
  ******************************************************************************/
 
-event_queue::event_queue() : n(0) { }
+typedef sextuple<string, SI, SI, int, time_t, array<double> > mouse_event_data;
+typedef pair<widget, mouse_event_data> mouse_event_payload;
+
+static bool
+merge_event_move (queued_event& back, const queued_event& ev,
+               const mouse_event_payload& prev,
+               const mouse_event_payload& cur) {
+  if (prev.x2.x1 != "move" || cur.x2.x1 != "move") return false;
+  if ((cur.x2.x4 & 31) != 0) return false;
+  if (N(prev.x2.x6) != 0 || N(cur.x2.x6) != 0) return false;
+  back= ev;
+  return true;
+}
+
+static bool
+merge_event_wheel (queued_event& back,
+                const mouse_event_payload& prev,
+                const mouse_event_payload& cur) {
+  if (prev.x2.x1 != "wheel" || cur.x2.x1 != "wheel") return false;
+  if (N(prev.x2.x6) != 2 || N(cur.x2.x6) != 2) return false;
+  array<double> p= prev.x2.x6;
+  array<double> c= cur.x2.x6;
+  array<double> merged;
+  merged << (p[0] + c[0]) << (p[1] + c[1]);
+  mouse_event_data data (cur.x2.x1, cur.x2.x2, cur.x2.x3,
+                         cur.x2.x4, cur.x2.x5, merged);
+  back= queued_event (qp_type::QP_MOUSE,
+                      close_box<mouse_event_payload> (mouse_event_payload (cur.x1, data)));
+  return true;
+}
+
+static bool
+merge_event_mouse (queued_event& back, const queued_event& ev) {
+  mouse_event_payload prev= open_box<mouse_event_payload> (back.x2);
+  mouse_event_payload cur = open_box<mouse_event_payload> (ev.x2);
+  if (prev.x1.rep != cur.x1.rep || prev.x2.x4 != cur.x2.x4) return false;
+  return merge_event_move (back, ev, prev, cur) ||
+         merge_event_wheel (back, prev, cur);
+}
+
+static bool
+merge_event_resize (queued_event& back, const queued_event& ev) {
+  typedef triple<widget, SI, SI> resize_payload;
+  resize_payload prev= open_box<resize_payload> (back.x2);
+  resize_payload cur = open_box<resize_payload> (ev.x2);
+  if (prev.x1.rep != cur.x1.rep) return false;
+  back= ev;
+  return true;
+}
+
+event_queue::event_queue() : q (0), head (0) { }
 
 void
 event_queue::append (const queued_event& ev) {
+  int n= N(q);
+  if (head < n && q[n - 1].x1 == ev.x1) {
+    if (ev.x1 == qp_type::QP_MOUSE  && merge_event_mouse  (q[n - 1], ev)) return;
+    if (ev.x1 == qp_type::QP_RESIZE && merge_event_resize (q[n - 1], ev)) return;
+  }
   q << ev;
-  ++n;
 }
 
 queued_event
 event_queue::next () {
-  if (is_nil(q))
+  int n= N(q);
+  if (head >= n)
     return queued_event();
-  queued_event ev = q->item;
-  q = q->next;
-  --n;
+  queued_event ev = q[head];
+  q[head]= queued_event();
+  head++;
+  if (head >= n) {
+    q = array<queued_event> (0);
+    head= 0;
+  }
+  else if (head >= 64 && head * 2 >= n) {
+    q = range (q, head, n);
+    head= 0;
+  }
   return ev;
 }
 
 bool
 event_queue::is_empty() const {
-  ASSERT (!(n!=0 && is_nil(q)), "WTF?");
-  return n == 0;
+  return head >= N(q);
 }
 
 int
 event_queue::size() const {
-  return n;
+  return N(q) - head;
 }
