@@ -990,7 +990,7 @@ qt_tm_widget_rep::query (slot s, int type_id) {
       check_type_id<coord2> (type_id, s);
       // For a tab, return the position of the tab window
       if (mainwindow())
-        return close_box<coord2> (from_qpoint (mainwindow()->window()->pos()));
+        return close_box<coord2> (from_qpoint (mainwindow()->window()->frameGeometry().topLeft()));
       return close_box<coord2> (coord2(0,0));
     }
       

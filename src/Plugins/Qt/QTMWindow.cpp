@@ -73,7 +73,7 @@ void QTMWindow::resizeEvent (QResizeEvent * event)
   QMainWindow::resizeEvent (event);
 }
 
-QTMPopupWidget::QTMPopupWidget(QWidget* contents) : QWidget(nullptr) {
+QTMPopupWidget::QTMPopupWidget(QWidget* contents, QWidget* parent) : QWidget(parent) {
   QHBoxLayout* l = new QHBoxLayout(this);
   if (contents) l->addWidget (contents);
   l->setContentsMargins (0,0,0,0);
@@ -213,7 +213,7 @@ QTMWindow::showEvent (QShowEvent* event) {
   QMainWindow::showEvent (event);
 }
 
-QTMPopupWidget::QTMPopupWidget(QWidget* contents) : QWidget(nullptr) {
+QTMPopupWidget::QTMPopupWidget(QWidget* contents, QWidget* parent) : QWidget(parent) {
   QHBoxLayout* l = new QHBoxLayout(this);
   if (contents) l->addWidget (contents);
   l->setContentsMargins (0,0,0,0);

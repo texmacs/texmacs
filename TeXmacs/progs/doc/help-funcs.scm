@@ -34,7 +34,7 @@
 (tm-define (help-file-title u)
   (let ((mod-time (url-last-modified u))
         (parse-time (or (ahash-ref parse-times u) 0)))
-    (if (> mod-time parse-time) ; handy: false also if url invalid
+    (if (and (number? mod-time) (> mod-time parse-time)) ; handy: false also if url invalid
         (begin
           (ahash-set! parse-times u mod-time)
           (ahash-set! help-titles u (parse-title u))))

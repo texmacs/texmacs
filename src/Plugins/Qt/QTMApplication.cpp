@@ -5,6 +5,13 @@
 #include <QFileSystemWatcher>
 #endif
 #include "qt_utilities.hpp"
+#if defined(OS_MACOS) && QT_VERSION >= 0x060000
+#include <QHelpEvent>
+#include <QScreen>
+#include <QToolButton>
+#include <QToolTip>
+#include "MacOS/mac_utilities.h"
+#endif
 
 /******************************************************************************
 * QTMApplication
@@ -105,9 +112,84 @@ void QTMApplication::set_window_icon (string icon_path) {
   }
 }
 
+#if defined(OS_MACOS) && QT_VERSION >= 0x060000
+static double
+qt_scale_factor () {
+  // The mac_tooltip_* functions return points, while Qt positions are
+  // divided by the QT_SCALE_FACTOR set for the "gui scaling" preference
+  static const double qt_scale= [] () {
+    bool ok= false;
+    double f= qEnvironmentVariable ("QT_SCALE_FACTOR").toDouble (&ok);
+    return (ok && f > 0) ? f : 1.0;
+  } ();
+  return qt_scale;
+}
+
+/* The tool tip of a tool button is shown just below the button (as in
+   native macOS tool bars) instead of below the pointer, so that it does not
+   depend on where the pointer is on the button. */
+static bool
+show_tool_button_tooltip (QToolButton* button) {
+  QString text= button->toolTip ();
+  if (text.isEmpty () || !button->isVisible ()) return false;
+  QPoint below= button->mapToGlobal (QPoint (0, button->height () + 2));
+  // Qt places the tip at the given position plus the cursor offset
+  int offset= (int) (mac_tooltip_cursor_height () / qt_scale_factor ());
+  QToolTip::showText (below - QPoint (2, offset), text, button, QRect (),
+                      button->toolTipDuration ());
+  // Make sure that the tip is exactly there (and remains on the screen)
+  for (QWidget* tip: QApplication::topLevelWidgets ()) {
+    if (!tip->isVisible () || tip->objectName () != "qtooltip_label") continue;
+    QPoint p= below;
+    if (QScreen* screen= button->screen ()) {
+      QRect g= screen->availableGeometry ();
+      if (p.x () + tip->width () > g.right ()) p.setX (g.right () - tip->width ());
+      if (p.x () < g.left ()) p.setX (g.left ());
+      if (p.y () + tip->height () > g.bottom ())
+        p.setY (button->mapToGlobal (QPoint (0, 0)).y () - tip->height () - 2);
+    }
+    if (tip->pos () != p) tip->move (p);
+  }
+  return true;
+}
+#endif
+
+int
+qt_tooltip_raise () {
+#if defined(OS_MACOS) && QT_VERSION >= 0x060000
+  if (headless_mode) return 0;
+  return (int) (mac_tooltip_raise () / qt_scale_factor ());
+#else
+  return 0;
+#endif
+}
+
 bool QTMApplication::notify (QObject* receiver, QEvent* event)
 {
   try {
+#if defined(OS_MACOS) && QT_VERSION >= 0x060000
+    // Tool buttons: tool tip below the button.  Other widgets: Qt places
+    // tool tips below the pointer by the height of the cursor image, which
+    // is padded on recent versions of macOS: raise the position of tool tip
+    // requests so that tool tips appear right below the arrow.  The local
+    // position is kept, so that per item tool tips still work.
+    if (event->type () == QEvent::ToolTip) {
+      if (QToolButton* button= qobject_cast<QToolButton*> (receiver))
+        if (show_tool_button_tooltip (button)) {
+          event->accept ();
+          return true;
+        }
+      int raise= qt_tooltip_raise ();
+      if (raise > 0) {
+        QHelpEvent* help= static_cast<QHelpEvent*> (event);
+        QHelpEvent raised (QEvent::ToolTip, help->pos (),
+                           help->globalPos () - QPoint (0, raise));
+        bool done= QApplication::notify (receiver, &raised);
+        event->setAccepted (raised.isAccepted ());
+        return done;
+      }
+    }
+#endif
     return QApplication::notify (receiver, event);
   }
   catch (string s) {

@@ -154,6 +154,10 @@ inline QTMApplication *tmapp() {
 
 void qt_notify_preference (string var);
 
+/* How much tool tip positions should be raised (in pixels) so that tool tips
+   appear right below the mouse pointer (non zero on macOS only) */
+int qt_tooltip_raise ();
+
 class QTMCoreApplication: public QCoreApplication {
   Q_OBJECT
   

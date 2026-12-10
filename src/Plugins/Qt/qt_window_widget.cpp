@@ -30,7 +30,11 @@ void gui_set_next_window_as_popup () {
 #include "analyze.hpp"
 #include "window.hpp"
 
+#include <QApplication>
+#include <QGuiApplication>
+#include <QMainWindow>
 #include <QWidget>
+#include <QWindow>
 #include <QVariant>
 #include <QDockWidget>
 
@@ -385,11 +389,30 @@ qt_window_widget_rep::notify (slot s, blackbox new_val) {
  ******************************************************************************/
 
 
+static QWidget*
+active_popup_parent () {
+  if (headless_mode) return nullptr;
+  QWidget* w = QApplication::activeWindow ();
+  if (w && w->isVisible () && !qobject_cast<QTMPopupWidget*> (w))
+    return w->window ();
+  if (QWidget* fw = QApplication::focusWidget ()) {
+    w = fw->window ();
+    if (w && w->isVisible () && !qobject_cast<QTMPopupWidget*> (w))
+      return w;
+  }
+  const QWidgetList tops = QApplication::topLevelWidgets ();
+  for (QWidget* top : tops) {
+    if (top && top->isVisible () && qobject_cast<QMainWindow*> (top))
+      return top;
+  }
+  return nullptr;
+}
+
 qt_popup_widget_rep::qt_popup_widget_rep (widget wid, command _quit)
 : qt_widget_rep(qt_widget_rep::popup_widget, 0), quit(_quit) {
   
   QWidget* content = is_nil (wid) ? nullptr : concrete(wid)->as_qwidget(nullptr);
-  qwid = new QTMPopupWidget(content);
+  qwid = new QTMPopupWidget(content, active_popup_parent ());
 
   if (qwid && qwid->metaObject() ->
       indexOfSignal (QMetaObject::normalizedSignature ("closed()").constData ()) != -1) {
@@ -472,22 +495,29 @@ qt_popup_widget_rep::send (slot s, blackbox val) {
     case SLOT_POSITION:
     {
       check_type<coord2>(val, s);
-      if (!qwid) break;
-      if (get_user_preference("disable texmacs window positioning") == "on") {
-        break;
-      }
-      QPoint pos= to_qpoint (open_box<coord2> (val));
-#if QT_VERSION >= 0x060000
-      pos= ensure_visible_position (pos, qwid->screen (), qwid->size());
-#endif
-      qwid->move (pos);
+      if (qwid) qwid->move (to_qpoint (open_box<coord2> (val)));
     }
       break;
       
     case SLOT_VISIBILITY:
     {
       check_type<bool> (val, s);
-      if (qwid) qwid->setVisible(open_box<bool> (val));
+      bool visible = open_box<bool> (val);
+      if (qwid) {
+#if QT_VERSION >= 0x060000
+        if (visible && QGuiApplication::platformName ().startsWith (QStringLiteral ("wayland"))) {
+          QWidget* pwid = qwid->parentWidget ();
+          if (!pwid || !pwid->isVisible ()) pwid = active_popup_parent ();
+          QWindow* pwin = (pwid && pwid->window ()) ? pwid->window ()->windowHandle () : nullptr;
+          if (pwin) {
+            if (!qwid->windowHandle ()) qwid->createWinId ();
+            if (QWindow* w = qwid->windowHandle ())
+              w->setTransientParent (pwin);
+          }
+        }
+#endif
+        qwid->setVisible (visible);
+      }
     }
       break;
       

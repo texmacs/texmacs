@@ -154,6 +154,9 @@
                  (cursor-inside? t)))
   (if (complete-try?) (noop)))
 
+(define bib-kbd-loaded? #f)
+(define ref-menu-loaded? #f)
+
 (tm-define (bib-cite-context? t)
   (and (tree-in? t '(cite nocite cite-detail cite-TeXmacs))
        (cursor-inside? t)))
@@ -166,6 +169,12 @@
           (set-message "No completions" "You must add a bibliography file")
           (custom-complete (tm->tree (citekey-completions u ttxt)))))))
 
+(tm-define (kbd-variant t forwards?)
+  (:require (and (supports-db?) (bib-cite-context? t) (not bib-kbd-loaded?)))
+  (set! bib-kbd-loaded? #t)
+  (module-provide '(database bib-kbd))
+  (kbd-variant t forwards?))
+
 (tm-define (kbd-alternate-variant t forwards?)
   (and-with p (tree-outer t)
     (kbd-alternate-variant p forwards?)))
@@ -173,6 +182,12 @@
 (tm-define (kbd-alternate-variant t forwards?)
   (:require (tree-is-buffer? t))
   (make-htab "5mm"))
+
+(tm-define (kbd-alternate-variant t forwards?)
+  (:require (and (supports-db?) (bib-cite-context? t) (not bib-kbd-loaded?)))
+  (set! bib-kbd-loaded? #t)
+  (module-provide '(database bib-kbd))
+  (kbd-alternate-variant t forwards?))
 
 (tm-define (kbd-space)
   (kbd-space-bar (focus-tree) #f))
@@ -348,6 +363,22 @@
 
 (tm-define (focus-can-search? t) #f)
 (tm-define (focus-has-search-menu? t) #f)
+
+(tm-define (focus-can-search? t)
+  (:require (and (supports-db?) (bib-cite-context? t) (not bib-kbd-loaded?)))
+  (set! bib-kbd-loaded? #t)
+  (module-provide '(database bib-kbd))
+  (focus-can-search? t))
+
+(tm-define (focus-has-search-menu? t)
+  (:require (and (not (cursor-inside? t))
+                 (not ref-menu-loaded?)
+                 (or (tree-in? t (label-tag-list))
+                     (tree-in? t (reference-tag-list))
+                     (tree-in? t (citation-tag-list)))))
+  (set! ref-menu-loaded? #t)
+  (module-provide '(link ref-menu))
+  (focus-has-search-menu? t))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tree traversal

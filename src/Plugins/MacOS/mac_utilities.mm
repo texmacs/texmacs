@@ -648,4 +648,75 @@ mac_title_bar_double_click (QWidget* widget) {
   else [win performZoom: nil];
 }
 
+/******************************************************************************
+* Placement of tool tips
+******************************************************************************/
+
+static CGFloat
+mac_arrow_extent () {
+  // Height (in points) of the visible part of the arrow cursor below its
+  // hot spot; the cursor image itself is padded with transparent pixels
+  static CGFloat extent= -1;
+  if (extent >= 0) return extent;
+  extent= 18; // fallback
+  NSCursor* arrow= [NSCursor arrowCursor];
+  NSImage* image= [arrow image];
+  if (image == nil || [image size].height <= 0) return extent;
+  CGImageRef cg= [image CGImageForProposedRect: NULL context: nil hints: nil];
+  if (cg == NULL) return extent;
+  size_t w= CGImageGetWidth (cg), h= CGImageGetHeight (cg);
+  if (w == 0 || h == 0) return extent;
+  unsigned char* data= (unsigned char*) calloc (w * h, 4);
+  if (data == NULL) return extent;
+  CGColorSpaceRef space= CGColorSpaceCreateDeviceRGB ();
+  CGContextRef ctx= CGBitmapContextCreate (data, w, h, 8, 4 * w, space,
+                                           kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease (space);
+  if (ctx != NULL) {
+    CGContextDrawImage (ctx, CGRectMake (0, 0, w, h), cg);
+    CGContextRelease (ctx);
+    // rows are stored from top to bottom
+    long last= -1;
+    for (size_t y= 0; y < h; y++)
+      for (size_t x= 0; x < w; x++)
+        if (data[4 * (y * w + x) + 3] > 12) { last= (long) y; break; }
+    if (last >= 0) {
+      CGFloat bottom= (last + 1) * [image size].height / h;
+      extent= MAX (0, bottom - [arrow hotSpot].y);
+    }
+  }
+  free (data);
+  return extent;
+}
+
+static CGFloat
+mac_cursor_scale () {
+  // Pointer size chosen in the accessibility settings
+  NSDictionary* access= [[NSUserDefaults standardUserDefaults]
+                          persistentDomainForName: @"com.apple.universalaccess"];
+  if (access == nil) return 1;
+  float s= [access[@"cursorSize"] floatValue];
+  return s > 0 ? s : 1;
+}
+
+double
+mac_tooltip_cursor_height () {
+  // Offset by which Qt 6 places tool tips below the pointer: the height of
+  // the image of the current cursor (see QTipLabel::placeTip and
+  // QCocoaCursor::size)
+  NSCursor* cursor= [NSCursor currentSystemCursor];
+  if (cursor == nil || [cursor image] == nil) return 0;
+  return [[cursor image] size].height * mac_cursor_scale ();
+}
+
+double
+mac_tooltip_raise () {
+  // Recent versions of macOS pad the arrow image (28x40 points for an arrow
+  // ending about 18 points below its hot spot), so that Qt places tool tips
+  // far below the pointer.  Return by how many points the position given
+  // to Qt should be raised for tool tips to appear right below the arrow.
+  CGFloat wanted= mac_arrow_extent () * mac_cursor_scale () + 3;
+  return MAX (0, mac_tooltip_cursor_height () - wanted);
+}
+
 #endif

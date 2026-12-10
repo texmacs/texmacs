@@ -118,6 +118,11 @@ END_SLOT
 void
 QTMAction::showToolTip() {
 BEGIN_SLOT
+  // Tool buttons display the tool tip of their action by themselves;
+  // a second tool tip would make it jump with the pointer.
+  QToolButton* button=
+    qobject_cast<QToolButton*> (QApplication::widgetAt (QCursor::pos ()));
+  if (button != nullptr && button->defaultAction () == this) return;
   _timer->start (500);   // Restarts the timer if already running
   _pos = QCursor::pos();
 END_SLOT
@@ -142,7 +147,8 @@ BEGIN_SLOT
   static int step = QApplication::font().pointSize();
   _timer->stop();
   if ((QCursor::pos() - _pos).manhattanLength() < step)  // Hideous HACK
-    QToolTip::showText (QCursor::pos(), toolTip());
+    QToolTip::showText (QCursor::pos() - QPoint (0, qt_tooltip_raise ()),
+                        toolTip());
   else
     QToolTip::hideText();
 END_SLOT

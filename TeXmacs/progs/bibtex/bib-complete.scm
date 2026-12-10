@@ -27,14 +27,14 @@
 (define (get-citekeys-pt u)
   (let ((mod-time (url-last-modified u))
         (parse-time (or (ahash-ref parse-times u) 0)))
-    (if (> mod-time parse-time) ; handy: false also if url invalid
+    (if (and (number? mod-time) (> mod-time parse-time)) ; handy: false also if url invalid
         (begin
           (ahash-set! parse-times u mod-time)
           (ahash-set! parse-results u
            (pt-add-list (make-ptree)
              (get-citekeys-list
               (tree->stree (parse-bib (string-load u))))))))
-    (ahash-ref parse-results u)))
+    (or (ahash-ref parse-results u) (make-ptree))))
 
 ; FIXME: if the user changes the bibliography file we still retrieve from cache
 (tm-define (current-bib-file usecache?)

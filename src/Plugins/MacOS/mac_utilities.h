@@ -32,6 +32,9 @@ class QWidget;
 void mac_setup_tab_window_title_bar (QWidget* widget);
 bool mac_title_bar_metrics (QWidget* widget, int& height, int& buttons_right);
 void mac_title_bar_double_click (QWidget* widget);
+// Placement of Qt tool tips (in points)
+double mac_tooltip_cursor_height ();
+double mac_tooltip_raise ();
 #endif
 
 #endif // MAC_UTILITIES_H

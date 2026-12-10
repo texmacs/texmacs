@@ -444,7 +444,7 @@
 (lazy-define (database ai-agents-menu) open-ai-agents in-ai-agents?)
 (lazy-menu (database db-menu) db-menu db-toolbar)
 (lazy-tmfs-handler (database db-tmfs) db)
-(lazy-keyboard (database bib-kbd) in-bib?)
+(lazy-keyboard (database bib-kbd) in-bib? with-database-tool?)
 (tm-property (open-biblio) (:interactive #t))
 ;(display* "time: " (- (texmacs-time) boot-start) "\n")
 ;(display* "memory: " (texmacs-memory) " bytes\n")

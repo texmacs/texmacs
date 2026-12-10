@@ -72,7 +72,7 @@ class QTMPopupWidget : public QWidget {
   Q_OBJECT
   
 public:
-  QTMPopupWidget (QWidget* contents);
+  QTMPopupWidget (QWidget* contents, QWidget* parent = nullptr);
   virtual ~QTMPopupWidget () {}
 
   QSize sizeHint () const override;
@@ -134,7 +134,7 @@ class QTMPopupWidget : public QWidget {
   Q_OBJECT
   
 public:
-  QTMPopupWidget (QWidget* contents);
+  QTMPopupWidget (QWidget* contents, QWidget* parent = nullptr);
   virtual ~QTMPopupWidget () {}
 
   QSize sizeHint () const override;
