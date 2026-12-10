@@ -122,7 +122,7 @@
           (set! s (string-append "A-" s)))
       (if (emu-active-modifier? "cmd")
           (set! s (string-append "M-" s)))
-      (key-press s)
+      (keyboard-press s 0)
       (with lock? (emu-active-modifier? "lock")
         (set! emu-modifier-table (make-ahash-table))
         (when lock?
