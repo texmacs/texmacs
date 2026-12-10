@@ -270,6 +270,7 @@ QTMMinibarAction::createWidget (QWidget* parent) {
       l->addSpacing(8);
     } else {
       QToolButton *tb = new QToolButton (wid);
+      tb->setFocusPolicy (Qt::NoFocus);
       
         //HACK: texmacs does not use the checked state of the action
         // if the action is checkable then it means that it should be checked
@@ -300,6 +301,7 @@ QTMMinibarAction::createWidget (QWidget* parent) {
 
 QTMMenuButton::QTMMenuButton (QWidget* parent) : QToolButton (parent) {
   setAttribute (Qt::WA_Hover);
+  setFocusPolicy (Qt::NoFocus);
 }
 
 void

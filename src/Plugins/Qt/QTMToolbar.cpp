@@ -14,11 +14,14 @@
 #include "gui.hpp"
 
 #if QT_VERSION >= 0x050000
+#include <QApplication>
+#include <QAbstractSpinBox>
 #include <QToolButton>
 #include <QMenu>
 #include <QWidgetAction>
 #include <QLineEdit>
 #include <QComboBox>
+#include <QTextEdit>
 #include <QFrame>
 #include <QScrollBar>
 #include <QEvent>
@@ -53,7 +56,7 @@ QTMToolbar::QTMToolbar (const QString& title, QSize iconSize, QWidget* parent)
 #ifdef OS_ANDROID
   mToolbarMargin= 8;
 #endif
-  setFocusPolicy (Qt::StrongFocus);
+  setFocusPolicy (Qt::NoFocus);
 
   if (!iconSize.isNull()) {
     setIconSize (iconSize);
@@ -65,6 +68,7 @@ QTMToolbar::QTMToolbar (const QString& title, QSize iconSize, QWidget* parent)
   setLayout (layout);
   
   mLeftBtn = new QPushButton (this);
+  mLeftBtn->setFocusPolicy (Qt::NoFocus);
   mLeftBtn->setSizePolicy (QSizePolicy::Fixed, QSizePolicy::Expanding);
   mLeftBtn->setText (QString::fromUtf8("<"));
   mLeftBtn->setObjectName ("toolbarLeftButton");
@@ -73,6 +77,7 @@ QTMToolbar::QTMToolbar (const QString& title, QSize iconSize, QWidget* parent)
   layout->addWidget (mLeftBtn);
 
   mScrollArea = new QScrollArea (this);
+  mScrollArea->setFocusPolicy (Qt::NoFocus);
   mScrollArea->setObjectName ("toolbarScrollArea");
   mScrollArea->setFrameShape (QFrame::NoFrame);
   mScrollArea->setWidgetResizable (true);
@@ -100,6 +105,7 @@ QTMToolbar::QTMToolbar (const QString& title, QSize iconSize, QWidget* parent)
   layout->addWidget (mScrollArea);
 
   mRightBtn = new QPushButton (this);
+  mRightBtn->setFocusPolicy (Qt::NoFocus);
   mRightBtn->setSizePolicy (QSizePolicy::Fixed, QSizePolicy::Expanding);
   mRightBtn->setText (QString::fromUtf8(">"));
   mRightBtn->setObjectName ("toolbarRightButton");
@@ -262,8 +268,10 @@ void QTMToolbar::addAction (QAction* action) {
   }
 
   if (!actionWidget) {
-    actionWidget = new QToolButton (this);
-    ((QToolButton*)actionWidget)->setDefaultAction (action);
+    QToolButton *newButton = new QToolButton (this);
+    newButton->setFocusPolicy (Qt::NoFocus);
+    newButton->setDefaultAction (action);
+    actionWidget = newButton;
   }
 
   QToolButton* button = qobject_cast<QToolButton*> (actionWidget);
@@ -328,6 +336,11 @@ void QTMToolbar::removeAction (QAction* action) {
   for (int i = 0; i < mLayout->count(); i++) {
     QToolButton* button = qobject_cast<QToolButton*> (mLayout->itemAt(i)->widget());
     if (button && button->defaultAction() == action) {
+      if (QMenu* m = action->menu()) {
+        m->removeEventFilter(this);
+        disconnect(m, nullptr, this, nullptr);
+        mMenuButtons.remove(m);
+      }
       mLayout->removeWidget (button);
       button->deleteLater();
       break;
@@ -580,19 +593,39 @@ void QTMToolbar::onActionMenuAboutToHide() {
 
   if (mCurrentMenu == menu) {
     mCurrentMenu = nullptr;
-    QTMWidget::setFocusToLast();
   }
 
   mPendingResetButton = mMenuButtons.value(menu);
-  mMenuButtons.remove(menu);
   QMetaObject::invokeMethod(this, "deferredResetButton", Qt::QueuedConnection);
 }
 
 void QTMToolbar::deferredResetButton() {
   QPointer<QToolButton> button = mPendingResetButton;
   mPendingResetButton = nullptr;
-  if (!button) return;
-  resetButton(button);
+  if (button) {
+    resetButton(button);
+  }
+
+  if (mCurrentMenu != nullptr ||
+      QApplication::activePopupWidget() != nullptr ||
+      QApplication::activeModalWidget() != nullptr) {
+    return;
+  }
+
+  QWidget *activeWin = QApplication::activeWindow();
+  if (activeWin != nullptr && activeWin != window()) {
+    return;
+  }
+
+  QWidget *fw = QApplication::focusWidget();
+  if (qobject_cast<QLineEdit*>(fw) != nullptr ||
+      qobject_cast<QComboBox*>(fw) != nullptr ||
+      qobject_cast<QAbstractSpinBox*>(fw) != nullptr ||
+      qobject_cast<QTextEdit*>(fw) != nullptr) {
+    return;
+  }
+
+  QTMWidget::setFocusToLast();
 }
 
 QList<QTMToolbar*> QTMToolbar::getAllToolbarsFromMainWindow () const {
