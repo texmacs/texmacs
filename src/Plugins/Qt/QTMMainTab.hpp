@@ -29,6 +29,7 @@ public:
 
   QPointer<QTMMainTabWindow> parentTabWindow () const;
 
+  QString tabTitle () const;
   void setWindowOrTabTitle (const QString &title);
   void setWindowOrTabIcon (const QIcon &icon);
   void resizeWindowOrTab (const QSize &size);

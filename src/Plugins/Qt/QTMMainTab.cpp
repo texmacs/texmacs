@@ -45,11 +45,18 @@ QTMMainTab::parentTabWindow () const {
   return QPointer<QTMMainTabWindow> (findParentTabWindow (this));
 }
 
+QString
+QTMMainTab::tabTitle () const {
+  QString title = windowTitle ();
+  title.replace (QStringLiteral ("[*]"),
+                 isWindowModified () ? QStringLiteral ("*") : QString ());
+  return title;
+}
+
 void
 QTMMainTab::setWindowOrTabTitle (const QString &title) {
   mTitle = title;
   setWindowTitle (title);
-  emit tabTitleChanged (title);
 }
 
 void
@@ -61,10 +68,18 @@ QTMMainTab::setWindowOrTabIcon (const QIcon &icon) {
 
 void
 QTMMainTab::changeEvent (QEvent *event) {
-  // setWindowModified () only reaches the platform for top-level windows;
-  // when embedded as a tab, the state is forwarded to the tab window.
-  if (event->type () == QEvent::ModifiedChange && !mBeingDestroyed)
-    emit tabModifiedChanged (isWindowModified ());
+  // setWindowTitle () and setWindowModified () only reach the platform
+  // for top-level windows; when embedded as a tab, forward both to the
+  // tab window so each tab stays synchronized with its window title.
+  if (!mBeingDestroyed) {
+    if (event->type () == QEvent::WindowTitleChange) {
+      mTitle = windowTitle ();
+      emit tabTitleChanged (tabTitle ());
+    } else if (event->type () == QEvent::ModifiedChange) {
+      emit tabTitleChanged (tabTitle ());
+      emit tabModifiedChanged (isWindowModified ());
+    }
+  }
   QMainWindow::changeEvent (event);
 }
 

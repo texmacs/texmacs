@@ -487,11 +487,9 @@ bool QTMMainTabWindow::eventFilterWindow(QObject *obj, QEvent *event) {
     QMouseEvent *mouseEvent = static_cast<QMouseEvent *>(event);
     int x = mouseEvent->pos().x();
     int y = mouseEvent->pos().y();
-    int tabBarWidth = mTabBar->width();
-    int tabBarHeight = mTabBar->height();
-    
+    const QRect tabBarRect(mTabBar->mapTo(this, QPoint(0, 0)), mTabBar->size());
     // Check if clicked in empty space to the right of tabs
-    if(x > tabBarWidth && y < tabBarHeight) {
+    if (x > tabBarRect.right() && y < headerRect().bottom()) {
       if (mouseEvent->button() == Qt::LeftButton) {
         isDraggingFramelessWindow = true;
         dragPosition = event_global_pos(mouseEvent) - frameGeometry().topLeft();
@@ -521,8 +519,9 @@ bool QTMMainTabWindow::eventFilterWindow(QObject *obj, QEvent *event) {
   // 4. Double click logic for "new-document*"
   if (mTabBar != nullptr && event->type() == QEvent::MouseButtonDblClick) {
      QMouseEvent *mouseEvent = static_cast<QMouseEvent *>(event);
-     if (mouseEvent->pos().x() > mTabBar->width() && 
-       mouseEvent->pos().y() < mTabBar->height()) {
+     const QRect tabBarRect(mTabBar->mapTo(this, QPoint(0, 0)), mTabBar->size());
+     if (mouseEvent->pos().x() > tabBarRect.right() &&
+       mouseEvent->pos().y() < headerRect().bottom()) {
          onDoubleClickOnEmptyTabBarSpace();
          return true;
      }
@@ -640,6 +639,7 @@ void QTMMainTabWindow::showWidget(QTMMainTab *widget) {
 
   const int existingIndex = mStackedLayout->indexOf(widget);
   if (existingIndex != -1) {
+    mTabBar->setTabText(existingIndex, widget->tabTitle());
     mTabBar->setCurrentIndex(existingIndex);
     mStackedLayout->setCurrentWidget(widget);
     if (!isVisible()) show();
@@ -660,7 +660,7 @@ void QTMMainTabWindow::showWidget(QTMMainTab *widget) {
   // Page first, tab afterwards: adding the first tab emits currentChanged,
   // whose handler expects the page to be in the stack already.
   mStackedLayout->addWidget(widget);
-  const int tabIndex = mTabBar->addTab(widget->windowIcon(), widget->windowTitle());
+  const int tabIndex = mTabBar->addTab(widget->windowIcon(), widget->tabTitle());
   mTabBar->setCurrentIndex(tabIndex);
   mStackedLayout->setCurrentWidget(widget);
 
@@ -1169,12 +1169,29 @@ bool QTMMainTabWindow::nativeEvent(const QByteArray &eventType, void *message, l
         }
 
         // 4. Gérer le déplacement de la fenêtre (HTCAPTION)
-        if (mTabBar != nullptr) {
-            int tabBarWidth = mTabBar->width();
-            int tabBarHeight = mTabBar->height();
-            
-            // Si on est en haut (dans la barre) ET à droite des onglets
-            if (localY < tabBarHeight && localX > tabBarWidth) {
+        POINT clientPt { x, y };
+        ScreenToClient(hwnd, &clientPt);
+        const qreal dpr = devicePixelRatioF() > 0.0 ? devicePixelRatioF() : 1.0;
+        const QPoint qtLocalPos(qRound(clientPt.x / dpr), qRound(clientPt.y / dpr));
+        const QRect header = headerRect();
+        if (header.contains(qtLocalPos)) {
+            const bool onBackButton =
+                (mBackButton != nullptr && mBackButton->isVisible() &&
+                 QRect(mBackButton->mapTo(this, QPoint(0, 0)), mBackButton->size()).contains(qtLocalPos));
+            bool onTab = false;
+            if (mTabBar != nullptr) {
+                const QRect tabBarRect(mTabBar->mapTo(this, QPoint(0, 0)), mTabBar->size());
+                if (tabBarRect.contains(qtLocalPos)) {
+                    const QPoint tabPos = mTabBar->mapFrom(this, qtLocalPos);
+                    if (mTabBar->tabAt(tabPos) != -1 || mTabBar->childAt(tabPos) != nullptr) {
+                        onTab = true;
+                    } else if (mTabBar->count() > 0) {
+                        const QRect tabsSpan = mTabBar->tabRect(0).united(mTabBar->tabRect(mTabBar->count() - 1));
+                        onTab = tabsSpan.contains(tabPos);
+                    }
+                }
+            }
+            if (!onBackButton && !onTab) {
                 *result = HTCAPTION;
                 return true;
             }

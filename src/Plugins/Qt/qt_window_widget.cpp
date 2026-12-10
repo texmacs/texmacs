@@ -297,19 +297,7 @@ qt_window_widget_rep::send (slot s, blackbox val) {
     {   
       check_type<string> (val, s);
       string name = open_box<string> (val);
-#if QT_VERSION >= 0x060000
-      QTMMainTab *mainTab = qobject_cast<QTMMainTab *>(qwid);
-      if (qwid) {
-        QTMApplication* app = headless_mode ? nullptr : tmapp ();
-        if (!app || !app->useTabWindow () || !mainTab) {
-          qwid->setWindowTitle (to_qstring (name * "[*]"));
-        } else {
-          mainTab->setWindowOrTabTitle (to_qstring (name));
-        }
-      }
-#else
       if (qwid) qwid->setWindowTitle (to_qstring (name * "[*]"));
-#endif
     }
       break;
     case SLOT_MODIFIED:
