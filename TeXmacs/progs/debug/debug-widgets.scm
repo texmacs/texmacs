@@ -105,24 +105,39 @@
 (tm-define console-updating? #f)
 (tm-define console-errors? #f)
 (tm-define console-warnings? #f)
+(tm-define console-open-pending? #f)
+(tm-define console-closed-time -10000)
+
+(define (console-auto-open-ready?)
+  (and (not (ahash-ref console-active? "Error messages"))
+       (>= (- (texmacs-time) console-closed-time) 1000)))
 
 (tm-define (update-consoles)
-  (for (kind (ahash-set->list console-active?))
-    (let* ((new (list-message-types kind)))
-      (ahash-set! console-categories kind new)))
-  (when (nnull? (ahash-set->list console-active?))
-    (refresh-console))
-  (when (and (or (and console-errors?
-                      (get-boolean-preference "open console on errors"))
-                 (and console-warnings?
-                      (get-boolean-preference "open console on warnings")))
-             (not (ahash-ref console-active? "Error messages")))
-    (delayed
-      (:idle 1)
-      (open-error-messages)))
-  (set! console-updating? #f)
-  (set! console-errors? #f)
-  (set! console-warnings? #f))
+  (dynamic-wind
+    (lambda () (set! console-updating? #t))
+    (lambda ()
+      (let ((errors? console-errors?)
+            (warnings? console-warnings?))
+        (set! console-errors? #f)
+        (set! console-warnings? #f)
+        (for (kind (ahash-set->list console-active?))
+          (let* ((new (list-message-types kind)))
+            (ahash-set! console-categories kind new)))
+        (when (nnull? (ahash-set->list console-active?))
+          (refresh-console))
+        (when (and (or (and errors?
+                            (get-boolean-preference "open console on errors"))
+                       (and warnings?
+                            (get-boolean-preference "open console on warnings")))
+                   (not console-open-pending?)
+                   (console-auto-open-ready?))
+          (set! console-open-pending? #t)
+          (delayed
+            (:idle 1)
+            (set! console-open-pending? #f)
+            (when (console-auto-open-ready?)
+              (open-error-messages))))))
+    (lambda () (set! console-updating? #f))))
 
 (tm-define (notify-debug-message channel)
   (when (string-ends? channel "-error")
@@ -141,8 +156,16 @@
   (when (not (ahash-ref console-active? kind))
     (ahash-set! console-active? kind #t)
     (ahash-set! console-categories kind (list-message-types kind))
-    (top-window (console-widget kind) kind
-                (lambda x (ahash-remove! console-active? kind)))))
+    (let ((prev-updating? console-updating?))
+      (dynamic-wind
+        (lambda () (set! console-updating? #t))
+        (lambda ()
+          (top-window (console-widget kind) kind
+                      (lambda x
+                        (ahash-remove! console-active? kind)
+                        (when (== kind "Error messages")
+                          (set! console-closed-time (texmacs-time))))))
+        (lambda () (set! console-updating? prev-updating?))))))
 
 (tm-define (open-debug-console)
   (open-console "Debugging console"))
