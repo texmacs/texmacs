@@ -135,7 +135,16 @@ qt_window_widget_rep::~qt_window_widget_rep ()
   if (DEBUG_QT)
     debug_qt << "Deleting qt_window_widget " << id << "\n";
   if (qwid) {
+#if QT_VERSION >= 0x060000
+    QTMMainTab* mainTab = qobject_cast<QTMMainTab*> (qwid);
+    if (mainTab && mainTab->parentTabWindow () != nullptr) {
+      mainTab->closeWindowOrTab ();
+    } else {
+      qwid->hide ();
+    }
+#else
     qwid->hide ();
+#endif
     qwid->deleteLater(); // this caused bug 61884
   }
 }

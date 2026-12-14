@@ -1240,6 +1240,7 @@
            (men (menu-promise lbd))
            (scm (list 'vertical men))
            (wid (make-menu-widget* scm 0)))
+      (gui-set-next-window-as-popup)
       (alt-window-create-quit win wid (translate name) qui)
       (alt-window-show win))))
 
@@ -1253,6 +1254,7 @@
          (lbd (lambda x (apply cmd x) (alt-window-delete win)))
          (com (object->command (menu-protect lbd)))
          (wid (wid-promise com)))
+    (gui-set-next-window-as-popup)
     (alt-window-create-plain win wid (translate name))
     (alt-window-show win)))
 
