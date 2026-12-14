@@ -94,9 +94,11 @@ link_repository_rep::link_repository_rep () {}
 
 link_repository_rep::~link_repository_rep () {
   while (!is_nil (loci)) {
-    tree t= obtain_tree (loci->item);
+    tree t;
+    bool ok= loci->item->get_tree (t);
     unregister_pointer (ids->item, loci->item);
-    detach_observer (t, loci->item);
+    if (ok) detach_observer (t, loci->item);
+    loci->item->notify_destroy ();
     ids= ids->next;
     loci= loci->next;
   }

@@ -440,6 +440,7 @@ edit_modify_rep::position_delete (observer o) {
   int  index;
   if (o->get_position (st, index))
     detach_observer (st, o);
+  o->notify_destroy ();
 }
 
 void
@@ -452,5 +453,7 @@ edit_modify_rep::position_set (observer o, path p) {
 path
 edit_modify_rep::position_get (observer o) {
   //return super_correct (et, obtain_position (o));
-  return correct_cursor (et, obtain_position (o));
+  path p= obtain_position (o);
+  if (is_nil (p)) return path ();
+  return correct_cursor (et, p);
 }

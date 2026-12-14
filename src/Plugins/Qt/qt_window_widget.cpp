@@ -389,6 +389,7 @@ qt_window_widget_rep::notify (slot s, blackbox new_val) {
  ******************************************************************************/
 
 
+#if QT_VERSION >= 0x060000
 static QWidget*
 active_popup_parent () {
   if (headless_mode) return nullptr;
@@ -407,12 +408,18 @@ active_popup_parent () {
   }
   return nullptr;
 }
+#endif
 
 qt_popup_widget_rep::qt_popup_widget_rep (widget wid, command _quit)
 : qt_widget_rep(qt_widget_rep::popup_widget, 0), quit(_quit) {
   
   QWidget* content = is_nil (wid) ? nullptr : concrete(wid)->as_qwidget(nullptr);
-  qwid = new QTMPopupWidget(content, active_popup_parent ());
+  QWidget* parent = nullptr;
+#if QT_VERSION >= 0x060000
+  if (QGuiApplication::platformName ().startsWith (QStringLiteral ("wayland")))
+    parent = active_popup_parent ();
+#endif
+  qwid = new QTMPopupWidget(content, parent);
 
   if (qwid && qwid->metaObject() ->
       indexOfSignal (QMetaObject::normalizedSignature ("closed()").constData ()) != -1) {

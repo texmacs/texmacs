@@ -19,23 +19,27 @@
 
 (define-public-macro (with-cursor p . body)
   (let* ((pos (gensym))
-         (res (gensym)))
+         (res (gensym))
+         (np  (gensym)))
     `(with ,pos (position-new)
        (position-set ,pos (cursor-path))
        (go-to ,p)
        (with ,res (begin ,@body)
-         (go-to (position-get ,pos))
+         (with ,np (position-get ,pos)
+           (when (nnull? ,np) (go-to ,np)))
          (position-delete ,pos)
          ,res))))
 
 (define-public-macro (cursor-after . body)
   (let* ((pos (gensym))
-         (res (gensym)))
+         (res (gensym))
+         (np  (gensym)))
     `(with ,pos (position-new)
        (position-set ,pos (cursor-path))
        ,@body
        (with ,res (cursor-path)
-         (go-to (position-get ,pos))
+         (with ,np (position-get ,pos)
+           (when (nnull? ,np) (go-to ,np)))
          (position-delete ,pos)
          ,res))))
 
@@ -196,8 +200,10 @@
           (history-set (cons pos (history-get)))))))
 
 (define (position-valid? pos)
-  (and-with t (path->tree (cDr (position-get pos)))
-    (not (tm-func? t 'uninit))))
+  (with p (position-get pos)
+    (and (nnull? p)
+         (and-with t (path->tree (cDr p))
+           (not (tm-func? t 'uninit))))))
 
 (tm-define (cursor-has-history?)
   (:synopsis "Does there exist a previous position in history?")
@@ -239,7 +245,7 @@
                   (cursor-show-if-hidden))))
           (begin
             (position-delete pos)
-            (cursor-future-backward))))))
+            (cursor-history-forward))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Changing buffers

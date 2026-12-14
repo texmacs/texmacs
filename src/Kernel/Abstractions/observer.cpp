@@ -689,6 +689,10 @@ observer_rep::notify_detach (tree& ref, tree closest, bool right) {
   (void) ref; (void) closest; (void) right;
 }
 
+void
+observer_rep::notify_destroy () {
+}
+
 bool
 observer_rep::get_ip (path& ip) {
   (void) ip;

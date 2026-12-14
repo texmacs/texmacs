@@ -75,6 +75,7 @@ public:
   virtual void notify_remove_node   (tree& ref, int pos);
   virtual void notify_set_cursor    (tree& ref, int pos, tree data);
   virtual void notify_detach        (tree& ref, tree closest, bool right);
+  virtual void notify_destroy       ();
 
   // Extra routines for particular types of observers
   virtual bool get_ip (path& ip);

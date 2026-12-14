@@ -41,6 +41,7 @@ public:
   void notify_insert_node (tree& ref, int pos);
   void notify_remove_node (tree& ref, int pos);
   void notify_detach      (tree& ref, tree closest, bool right);
+  void notify_destroy     ();
 
   bool get_position (tree& t, int& index);
   bool set_position (tree t, int index);
@@ -52,6 +53,7 @@ public:
 
 bool
 tree_position_rep::get_position (tree& t, int& index2) {
+  if (ptr == NULL) return false;
   t     = tree (ptr);
   index2= index;
   return true;
@@ -59,8 +61,10 @@ tree_position_rep::get_position (tree& t, int& index2) {
 
 bool
 tree_position_rep::set_position (tree t, int index2) {
-  tree ref (ptr);
-  detach_observer (ref, observer (this));
+  if (ptr != NULL) {
+    tree ref (ptr);
+    detach_observer (ref, observer (this));
+  }
   ptr  = t.rep;
   index= index2;
   attach_observer (t, observer (this));
@@ -176,6 +180,11 @@ tree_position_rep::notify_detach (tree& ref, tree closest, bool right) {
   if (right) reattach_right (this, closest);
   else reattach_left (this, closest);
   // cout << "position -> " << obtain_position (observer (this)) << "\n";
+}
+
+void
+tree_position_rep::notify_destroy () {
+  ptr= NULL;
 }
 
 /******************************************************************************

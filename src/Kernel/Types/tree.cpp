@@ -22,6 +22,8 @@ int type_helper<tree>::id  = new_type_identifier ();
 
 void
 destroy_tree_rep (tree_rep* rep) {
+  if (!is_nil (rep->obs))
+    rep->obs->notify_destroy ();
   if (((int) rep->op) == 0) tm_delete (static_cast<atomic_rep*> (rep));
   else if (((int) rep->op) > 0) tm_delete (static_cast<compound_rep*>(rep));
   else tm_delete (static_cast<generic_rep*>(rep));

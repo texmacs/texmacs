@@ -45,6 +45,7 @@ public:
   void notify_insert_node (tree& ref, int pos);
   void notify_remove_node (tree& ref, int pos);
   void notify_detach      (tree& ref, tree closest, bool right);
+  void notify_destroy     ();
 
   bool get_contents (int kind, blackbox& bb);
   bool set_tree (tree t);
@@ -64,6 +65,7 @@ tree_addendum_rep::get_contents (int which, blackbox& bb) {
 
 bool
 tree_addendum_rep::get_tree (tree& t) {
+  if (ptr == NULL) return false;
   t= tree (ptr);
   return true;
 }
@@ -71,12 +73,15 @@ tree_addendum_rep::get_tree (tree& t) {
 bool
 tree_addendum_rep::set_tree (tree t) {
   if (ptr != t.rep) {
-    tree ref (ptr);
-    remove_observer (ref->obs, observer (this));
+    if (ptr != NULL) {
+      tree ref (ptr);
+      remove_observer (ref->obs, observer (this));
+    }
     if (keep) {
       ptr= t.rep;
       insert_observer (t->obs, observer (this));
     }
+    else ptr= NULL;
     // FIXME: if !keep, then is it safe to not reinsert the observer?
   }
   return true;
@@ -167,6 +172,11 @@ tree_addendum_rep::notify_detach (tree& ref, tree closest, bool right) {
   // cout << "position -> " << obtain_position (observer (this)) << "\n";
 }
 
+void
+tree_addendum_rep::notify_destroy () {
+  ptr= NULL;
+}
+
 /******************************************************************************
 * Public interface
 ******************************************************************************/
@@ -185,8 +195,10 @@ tree_addendum_new (tree ref, int kind, blackbox contents, bool keep) {
 
 void
 tree_addendum_delete (observer obs) {
-  tree ref= obtain_tree (obs);
-  detach_observer (ref, obs);
+  tree ref;
+  if (obs->get_tree (ref))
+    detach_observer (ref, obs);
+  obs->notify_destroy ();
 }
 
 bool

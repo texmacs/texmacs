@@ -103,6 +103,7 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (tm-define console-updating? #f)
+(tm-define console-update-pending? #f)
 (tm-define console-errors? #f)
 (tm-define console-warnings? #f)
 (tm-define console-open-pending? #f)
@@ -144,9 +145,14 @@
     (set! console-errors? #t))
   (when (string-ends? channel "-warning")
     (set! console-warnings? #t))
-  (when (not console-updating?)
-    (set! console-updating? #t)
-    (update-consoles)))
+  (when (and (not console-updating?)
+             (not console-update-pending?))
+    (set! console-update-pending? #t)
+    (delayed
+      (:idle 100)
+      (set! console-update-pending? #f)
+      (when (not console-updating?)
+        (update-consoles)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; User interface

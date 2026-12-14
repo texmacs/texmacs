@@ -49,6 +49,7 @@ public:
   void notify_remove_node (tree& ref, int pos);
   void notify_set_cursor  (tree& ref, int pos, tree data);
   void notify_detach      (tree& ref, tree closest, bool right);
+  void notify_destroy     ();
 
   bool get_ip (path& ip);
   bool set_ip (path ip);
@@ -160,6 +161,12 @@ list_observer_rep::notify_detach (tree& ref, tree closest, bool right) {
   if (!is_nil (o2)) o2->notify_detach (ref, closest, right);
 }
 
+void
+list_observer_rep::notify_destroy () {
+  if (!is_nil (o1)) o1->notify_destroy ();
+  if (!is_nil (o2)) o2->notify_destroy ();
+}
+
 /******************************************************************************
 * Further methods for special types of observers
 ******************************************************************************/
@@ -262,7 +269,10 @@ clean_observers (observer& o) {
     if (is_nil (o->get_child (0))) o= o->get_child (1);
     else if (is_nil (o->get_child (1))) o= o->get_child (0);
   }
-  else o= nil_observer;
+  else {
+    o->notify_destroy ();
+    o= nil_observer;
+  }
 }
 
 void
