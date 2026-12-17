@@ -780,7 +780,9 @@ ai_correct (string s, string lan, string model, string chat,
 	    array<string>& comments) {
   string agent= ai_correct_agent_description (lan, model);
   string pre, post;
+  system_wait ("Correction in progress by", model);
   string ret= ai_chat (s, model, agent, chat, pre, post);
+  system_wait ("");
   comments= array<string> ();
   int pos= 0, start;
   while ((start= search_forwards ("<!--", pos, post)) >= 0) {
@@ -844,7 +846,9 @@ tree
 ai_translate (tree t, string from, string into, string model, string chat) {
   string s= compress_html (t);
   //cout << "s= " << s << "\n";
+  system_wait ("Translation in progress by", model);
   string r= ai_translate (s, from, into, model, chat);
+  system_wait ("");
   //cout << "r= " << r << "\n";
   tree u= decompress_html (r);
   //cout << "u = " << u << "\n";
