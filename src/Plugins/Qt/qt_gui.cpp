@@ -267,7 +267,7 @@ qt_gui_rep::get_selection (string key, tree& t, string& s, string format) {
   const bool has_selection = (cb && cb->supportsSelection ());
   if (key == "primary" || (key == "mouse" && has_selection))
     if (key == "mouse") mode = QClipboard::Selection;
-  
+  if (cb != NULL) (void) cb->text (); // workaround for wayland+gnome
   const QMimeData *md = cb ? cb->mimeData (mode) : nullptr;
   QByteArray buf;
   string input_format;
