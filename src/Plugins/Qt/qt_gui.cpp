@@ -265,7 +265,7 @@ qt_gui_rep::get_selection (string key, tree& t, string& s, string format) {
   bool direct_selection= (key == "extern");
   if (direct_selection) key= "primary";
   const bool has_selection = (cb && cb->supportsSelection ());
-  if (key == "primary" || (key == "mouse" && has_selection))
+  if (key == "mouse" && has_selection)
     if (key == "mouse") mode = QClipboard::Selection;
   if (cb != NULL) (void) cb->text (); // workaround for wayland+gnome
   const QMimeData *md = cb ? cb->mimeData (mode) : nullptr;
@@ -332,6 +332,8 @@ qt_gui_rep::get_selection (string key, tree& t, string& s, string format) {
       input_format = "verbatim-snippet";
     }
   }
+  else if (format == "html" && md->hasHtml ())
+    buf = md->html().toUtf8 ();
   else if (format == "verbatim"
            && (get_preference ("verbatim->texmacs:encoding") == "utf-8" ||
                get_preference ("verbatim->texmacs:encoding") == "auto"  ))
