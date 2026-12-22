@@ -321,7 +321,11 @@ qt_inputs_list_widget_rep::perform_dialog() {
   } 
   
   else {  //usual dialog layout
+#ifdef Q_OS_MAC
     QDialog d (0, Qt::Sheet);
+#else
+    QDialog d (0, Qt::QDialog);
+#endif
     QVBoxLayout* vl = new QVBoxLayout(&d);
     QVector<QWidget*> widgets;
     for(int i = 0; i < N(children); ++i) {
