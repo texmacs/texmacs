@@ -616,6 +616,12 @@ show_wait_indicator (widget w, string message, string arg) {
 }
 
 void
+set_wait_indicator_progress (int current, int total) {
+  (void) current;
+  (void) total;
+}
+
+void
 external_event (string type, time_t t) {
   the_gui->external_event (type, t);
 }

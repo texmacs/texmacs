@@ -1302,19 +1302,26 @@ QTMComboBox::event (QEvent* ev) {
  the keys through items in a QListView contained in the QTMScrollArea.
  It also scrolls the viewport to the position of selected items in QListWidgets.
  */
+QTMScrollArea::~QTMScrollArea () {
+  for (const QPointer<QTMListView>& listView : listViews) {
+    if (listView) listView->disconnect (this);
+  }
+  listViews.clear ();
+}
+
 void QTMScrollArea::setWidgetAndConnect (QWidget* w) {
-  setWidget (w);
- 
+  for (const QPointer<QTMListView>& listView : listViews) {
+    if (listView) listView->disconnect (this);
+  }
   listViews.clear();
+  setWidget (w);
+
   if (!w) return;
   for (QTMListView* lv : w->findChildren<QTMListView*>())
     listViews.append(lv);
   
   for (const QPointer<QTMListView>& listView : listViews) {
     if (!listView) continue;
-    
-    connect(listView.data(), &QObject::destroyed,
-        this, &QTMScrollArea::onTrackedListViewDestroyed);
 
     if (!listView->isScrollable()) {
 #if QT_VERSION < 0x060000
@@ -1326,11 +1333,6 @@ void QTMScrollArea::setWidgetAndConnect (QWidget* w) {
 #endif
     }
   }
-}
-
-void QTMScrollArea::onTrackedListViewDestroyed(QObject *obj) {
-  (void) obj;
-  listViews.removeAll(nullptr);
 }
 
 /*! Scrolls the area to a given index in a QTMListView. */
@@ -1363,6 +1365,7 @@ END_SLOT
  */
 void
 QTMScrollArea::showEvent (QShowEvent* ev) {
+  listViews.removeAll (nullptr);
   for (ListViewsIterator it = listViews.begin(); it != listViews.end(); ++it) {
     if (!(*it) || !(*it)->selectionModel()) continue;
     QItemSelection sel = (*it)->selectionModel()->selection();

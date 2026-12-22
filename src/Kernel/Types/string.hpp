@@ -116,6 +116,13 @@ bool  is_id     (string s);
 
 void  set_wait_handler (void (*) (string, string, int));
 void  system_wait (string message, string argument= "", int level= 0);
+void  set_wait_progress_handler (void (*) (int, int));
+void  system_wait_progress (int current, int total);
+void  set_busy_pump_handler (void (*) ());
+void  system_pump_gui ();
+void  set_gui_freeze_detected (bool flag);
+bool  is_gui_freeze_detected ();
+void  texmacs_guile_process_event ();
 
 template<typename C> inline string
 print_to_string (C x) {

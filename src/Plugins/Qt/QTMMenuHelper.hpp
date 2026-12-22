@@ -479,6 +479,7 @@ class QTMScrollArea : public QScrollArea {
 
 public:
   QTMScrollArea (QWidget* p = NULL) : QScrollArea(p) { };
+  virtual ~QTMScrollArea ();
   void setWidgetAndConnect (QWidget* w);
 
 protected:
@@ -486,7 +487,6 @@ protected:
 
 public slots:
   void scrollToSelection (const QItemSelection& selected);
-  void onTrackedListViewDestroyed(QObject *obj);
 };
 
 #endif // QTMMENUHELPER_HPP

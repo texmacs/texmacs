@@ -92,6 +92,7 @@
 "bench-print"
 "bench-print-all"
 "system-wait"
+"system-wait-progress"
 "get-show-kbd"
 "set-show-kbd"
 "set-latex-command"

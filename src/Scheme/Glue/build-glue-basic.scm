@@ -84,6 +84,7 @@
   (bench-print bench_print (void string))
   (bench-print-all bench_print (void))
   (system-wait system_wait (void string string))
+  (system-wait-progress system_wait_progress (void int int))
   (get-show-kbd get_show_kbd (bool))
   (set-show-kbd set_show_kbd (void bool))
   (set-latex-command set_latex_command (void string))

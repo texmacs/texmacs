@@ -33,19 +33,18 @@
 
 #if QT_VERSION < 0x060000
 #include <QDesktopWidget>
-#endif
-
-#if QT_VERSION >= 0x060000
-#include <QDialog>
+#include <QStackedLayout>
 #endif
 
 #include <QClipboard>
 #include <QBuffer>
 #include <QFileOpenEvent>
-#include <QStackedLayout>
 #include <QLabel>
 #include <QSocketNotifier>
 #include <QSetIterator>
+#if QT_VERSION >= 0x060000
+#include <QThread>
+#endif
 #include <QTranslator>
 #include <QLocale>
 #include <QMimeData>
@@ -57,6 +56,9 @@
 #include <QApplication>
 
 #include "QTMGuiHelper.hpp"
+#if QT_VERSION >= 0x060000
+#include "QTMWaitDialog.hpp"
+#endif
 #include "QTMWidget.hpp"
 #include "QTMWindow.hpp"
 
@@ -126,14 +128,15 @@ tm_sleep () {
 ******************************************************************************/
 
 qt_gui_rep::qt_gui_rep (int &argc, char **argv):
+#if QT_VERSION >= 0x060000
+interrupted (false), waitDialog (nullptr), wait_pump_depth (0),
+updatetimer_was_active (false), popup_wid_time (0), q_translator (0),
+#else
 interrupted (false), waitWindow (NULL), popup_wid_time (0), q_translator (0),
+#endif
 time_credit (100), do_check_events (false), updating (false), 
 needing_update (false)
 {
-#if QT_VERSION >= 0x060000
-  waitLabel= NULL;
-#endif
-
   (void) argc; (void) argv;
   timeout_time = texmacs_time () + time_credit;
   
@@ -236,15 +239,21 @@ qt_gui_rep::get_max_size (SI& width, SI& height) {
 }
 
 qt_gui_rep::~qt_gui_rep()  {
-  if (gui_helper) delete gui_helper.data();
 #if QT_VERSION >= 0x060000
-  if (waitWindow) waitWindow->deleteLater();  
+  QTMFreezeWatchdog::stop ();
+  set_busy_pump_handler (NULL);
+  if (waitDialog) {
+    waitDialog->clear ();
+    delete waitDialog.data ();
+  }
+  if (gui_helper) delete gui_helper.data();
 #else
+  if (gui_helper) delete gui_helper.data();
   while (waitDialogs.count()) {
     if (waitDialogs.last()) waitDialogs.last()->deleteLater();
     waitDialogs.removeLast();
   }
-  if (waitWindow) delete waitWindow.data();  
+  if (waitWindow) delete waitWindow.data();
     // delete updatetimer; we do not need this given that gui_helper is the
     // parent of updatetimer
 #endif
@@ -464,77 +473,84 @@ void qt_gui_rep::set_mouse_pointer (string curs_name, string mask_name)
  * Main loop
  ******************************************************************************/
 
+extern bool texmacs_started;
+
 #if QT_VERSION >= 0x060000
 static void
-center_waitWindow (widget w, QPointer<QDialog> waitWindow) {
-  if (!waitWindow) return;
-  qt_widget_rep* wid = static_cast<qt_widget_rep*> (w.rep);
-  if (!wid || !wid->qwid || !wid->qwid->window()) return;
-  QSize sz = waitWindow->geometry ().size ();
-  QRect rect = QRect (QPoint (0,0), sz);
-  qApp->processEvents (QEventLoop::ExcludeUserInputEvents);
-  if (!waitWindow || !wid->qwid || !wid->qwid->window()) return;
-  QPoint pt = wid->qwid->window ()->geometry ().center ();
-  rect.moveCenter (pt);
-  waitWindow->move (rect.topLeft ());
+qt_busy_pump_handler () {
+  if (the_gui != NULL)
+    the_gui->pump_wait_events (true);
 }
 
 void
-qt_gui_rep::show_wait_indicator (widget w, string message, string arg)  {
+qt_gui_rep::show_wait_indicator (widget w, string message, string arg) {
   if (headless_mode) return;
   if (DEBUG_QT)
     debug_qt << "show_wait_indicator \"" << message << "\"\"" << arg << "\"\n";
-  if (!waitWindow) {
-    waitWindow = new QDialog ();
-    waitWindow->setModal(true);
-    waitWindow->setWindowFlags (Qt::Window | Qt::FramelessWindowHint
-    				| Qt::WindowStaysOnTopHint);
-    QHBoxLayout *layout = new QHBoxLayout (waitWindow);
-    waitWindow->setLayout (layout);
-    QLabel* iconLabel = new QLabel (waitWindow);
-    layout->addWidget (iconLabel);
-#if QT_VERSION >= 0x060000
-    tmapp()->icon_manager().setLabelPixmap (iconLabel, "TeXmacs", 256, 256);
-#else
-    QImage* im = xpm_image ("TeXmacs");
-    if (im) iconLabel->setPixmap (as_pixmap (*im));
-#endif
-    iconLabel->setAlignment (Qt::AlignCenter);
-    iconLabel->setFixedSize (32, 32);
-    iconLabel->setScaledContents (true);
-    waitLabel = new QLabel (waitWindow);
-    layout->addWidget (waitLabel);
-  }
+
+  qt_widget_rep* wid = static_cast<qt_widget_rep*> (w.rep);
+  QWidget* parentWin = (wid && wid->qwid) ? wid->qwid->window () : nullptr;
+
+  if (!waitDialog) waitDialog = new QTMWaitDialog ();
+
   if (N(message)) {
-    // push a new wait message in the list
-    string tmp= message;
+    string tmp = message;
     if (arg != "") tmp = tmp * " " * arg * "...";
-    waitDialogs << to_qstring (tmp);
+    waitDialog->pushMessage (parentWin, to_qstring (tmp));
   } else {
-    // pop the next wait message from the list
-    if (waitDialogs.count())
-      waitDialogs.removeLast();
-  }
-  if (waitDialogs.count()) {
-    QString msg= waitDialogs.first();
-    if (waitDialogs.count() >= 2)
-      msg= msg + QString ("\n") + waitDialogs.last ();
-    if (waitLabel) waitLabel->setText (msg);
-    center_waitWindow (w, waitWindow);
-    if (waitWindow) {
-      waitWindow->updateGeometry ();
-      waitWindow->show ();
+    waitDialog->popMessage (parentWin);
+    if (!waitDialog->isActive ()) {
+      QTMWidget::setFocusToLast ();
+      if (wid && wid->qwid) wid->qwid->activateWindow ();
+      if (wid) send_keyboard_focus (wid);
     }
-    qApp->processEvents (QEventLoop::ExcludeUserInputEvents);
-  } else {
-    if (waitLabel) waitLabel->setText ("");
-    if (waitWindow) waitWindow->close ();
-    QTMWidget::setFocusToLast();
   }
-  qt_widget_rep* wid= static_cast<qt_widget_rep*> (w.rep);
-  if (wid && wid->qwid) wid->qwid->activateWindow ();
-  if (wid) send_keyboard_focus (wid);
   need_update ();
+}
+
+void
+qt_gui_rep::set_wait_progress (int current, int total) {
+  if (headless_mode) return;
+  if (!waitDialog) waitDialog = new QTMWaitDialog ();
+  waitDialog->setProgress (nullptr, current, total);
+  need_update ();
+}
+
+void
+qt_gui_rep::pump_wait_events (bool allow_auto_show) {
+  if (headless_mode || !texmacs_started || wait_pump_depth > 0) return;
+  if (qApp && QThread::currentThread () != qApp->thread ()) return;
+
+  if (waitDialog && waitDialog->isActive ()) {
+    waitDialog->pumpEvents (15, false);
+  } else if (allow_auto_show && is_gui_freeze_detected ()) {
+    if (QApplication::activePopupWidget () != nullptr ||
+        QApplication::activeModalWidget () != nullptr) {
+      QTMFreezeWatchdog::heartbeat ();
+      return;
+    }
+    if (!waitDialog) waitDialog = new QTMWaitDialog ();
+    waitDialog->showAutoWait (nullptr, qt_translate ("Please wait") + QStringLiteral ("..."));
+    need_update ();
+  }
+}
+
+void
+qt_gui_rep::enter_wait_pump () {
+  if (wait_pump_depth == 0) {
+    updatetimer_was_active = (updatetimer && updatetimer->isActive ());
+    if (updatetimer_was_active) updatetimer->stop ();
+  }
+  wait_pump_depth++;
+}
+
+void
+qt_gui_rep::leave_wait_pump () {
+  if (wait_pump_depth > 0) wait_pump_depth--;
+  if (wait_pump_depth == 0 && !updating && updatetimer) {
+    if (needing_update)          updatetimer->start (0);
+    else if (updatetimer_was_active) updatetimer->start (15);
+  }
 }
 #else
 void
@@ -627,9 +643,20 @@ qt_gui_rep::event_loop () {
     app = QCoreApplication::instance ();
   else
     app = QApplication::instance ();
+#if QT_VERSION >= 0x060000
+  if (!headless_mode) {
+    set_busy_pump_handler (qt_busy_pump_handler);
+    if (are_threads_enabled ())
+      QTMFreezeWatchdog::start ();
+  }
+#endif
   update();
     //need_update();
   app->exec();
+#if QT_VERSION >= 0x060000
+  QTMFreezeWatchdog::stop ();
+  set_busy_pump_handler (NULL);
+#endif
 }
 
 
@@ -898,6 +925,10 @@ qt_gui_rep::check_event (int type) {
   
   switch (type) {
     case INTERRUPT_EVENT:
+#if QT_VERSION >= 0x060000
+      if (!TM_LIKELY (!is_gui_freeze_detected ()))
+        pump_wait_events (true);
+#endif
       if (interrupted) return true;
       else {
         time_t now = texmacs_time ();
@@ -941,10 +972,14 @@ qt_gui_rep::add_event (const queued_event& ev) {
  the event loop after we reactivate the timer with a pause (see FIXME below).
  */
 
-extern bool texmacs_started;
-
 void
 qt_gui_rep::update () {
+#if QT_VERSION >= 0x060000
+  if (wait_pump_depth > 0) {
+    needing_update = true;
+    return;
+  }
+#endif
 #ifdef QT_CPU_FIX
   time_t std_delay= 1;
   tm_sleep ();
@@ -962,6 +997,9 @@ qt_gui_rep::update () {
   
   updatetimer->stop();
   updating = true;
+#if QT_VERSION >= 0x060000
+  QTMFreezeWatchdog::heartbeat ();
+#endif
   
   static int count_events    = 0;
   static int max_proc_events = 40;
@@ -980,6 +1018,9 @@ qt_gui_rep::update () {
         count_events          = 0;
         gui->interrupted      = false;
         gui->updating         = false;
+#if QT_VERSION >= 0x060000
+        QTMFreezeWatchdog::heartbeat ();
+#endif
         if (gui->updatetimer != nullptr)
           gui->updatetimer->start (std_delay);
       }
@@ -994,12 +1035,13 @@ qt_gui_rep::update () {
   needing_update = false;
   time_credit    = 9 / (waiting_events.size() + 1);
 
-  if (waitDialogs.count()) {
 #if QT_VERSION >= 0x060000
-    if (waitWindow) waitWindow->close();
-    if (waitLabel) waitLabel->setText ("");
-    waitDialogs.clear ();
+  if (waitDialog && (waitDialog->isActive () || waitDialog->isVisible ())) {
+    waitDialog->clear ();
+    QTMWidget::setFocusToLast ();
+  }
 #else
+  if (waitDialogs.count()) {
     if (waitWindow && waitDialogs.last())
       waitWindow->layout()->removeWidget (waitDialogs.last().data());
     if (waitWindow) waitWindow->close();
@@ -1007,8 +1049,8 @@ qt_gui_rep::update () {
       if (waitDialogs.last()) waitDialogs.last()->deleteLater();
       waitDialogs.removeLast();
     }
-#endif
   }
+#endif
     
   if (popup_wid_time > 0 && now > popup_wid_time) {
     popup_wid_time = 0;
@@ -1075,6 +1117,9 @@ qt_gui_rep::update () {
   else                delay = std::max ((time_t)0, std::min (std_delay, delay));
   if (postpone_treatment) delay= 9; // NOTE: force occasional display
  
+#if QT_VERSION >= 0x060000
+  QTMFreezeWatchdog::heartbeat ();
+#endif
   updatetimer->start (delay);
   updating = false;
   guard.completed = true;
@@ -1095,8 +1140,13 @@ qt_gui_rep::force_update() {
 
 void
 qt_gui_rep::need_update () {
+#if QT_VERSION >= 0x060000
+  if (updating || wait_pump_depth > 0) needing_update = true;
+  else                                 updatetimer->start (0);
+#else
   if (updating) needing_update = true;
   else          updatetimer->start (0);
+#endif
     // 0 ms - call immediately when all other events have been processed
 }
 
@@ -1293,6 +1343,17 @@ show_wait_indicator (widget base, string message, string argument) {
   // the base widget which triggered the lengthy operation;
   // the indicator should be removed if the message is empty
   the_gui->show_wait_indicator (base, message, argument);
+}
+
+void
+set_wait_indicator_progress (int current, int total) {
+#if QT_VERSION >= 0x060000
+  if (the_gui != NULL)
+    the_gui->set_wait_progress (current, total);
+#else
+  (void) current;
+  (void) total;
+#endif
 }
 
 void

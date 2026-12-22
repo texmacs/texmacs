@@ -83,7 +83,10 @@ Channel::closeUnused () {
 void
 Channel::wait () {
   if (tid) {
-    WaitForSingleObject ((HANDLE) tid, 5000);
+    for (int elapsed = 0; elapsed < 5000; elapsed += 50) {
+      if (WaitForSingleObject ((HANDLE) tid, 50) != WAIT_TIMEOUT) break;
+      system_pump_gui ();
+    }
     CloseHandle ((HANDLE) tid);
     tid = 0;
   }
@@ -289,7 +292,9 @@ int
 spawn_system::wait () {
   int ret = 0;
   if (process_handle != NULL) {
-    WaitForSingleObject (process_handle, INFINITE);
+    while (WaitForSingleObject (process_handle, 50) == WAIT_TIMEOUT) {
+      system_pump_gui ();
+    }
     DWORD exit_code = 0;
     if (GetExitCodeProcess (process_handle, &exit_code)) {
       ret = (int) exit_code;

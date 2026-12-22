@@ -40,6 +40,7 @@ public:
   void   idle_monitor_tick ();
   int    cpu_idle_time ();
   void   wait_handler (string message, string arg);
+  void   wait_progress_handler (int current, int total);
   void   set_script_status (int i);
   void   set_printing_command (string s);
   void   set_printer_page_type (string s);

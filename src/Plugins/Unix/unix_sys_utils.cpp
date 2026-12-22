@@ -300,10 +300,16 @@ unix_system (array<string> arg,
 
   int wret;
   time_t last_wait_time= texmacs_time ();
+  time_t last_pump_time= last_wait_time;
   while ((wret= waitpid (pid, &status, WNOHANG)) == 0) {
     usleep (100);
-    if (texmacs_time () - last_wait_time > 5000) {
-      last_wait_time= texmacs_time ();
+    time_t now= texmacs_time ();
+    if (now - last_pump_time >= 20) {
+      last_pump_time= now;
+      system_pump_gui ();
+    }
+    if (now - last_wait_time > 5000) {
+      last_wait_time= now;
       _unix_system_warn (pid, which, "waiting spawn process");
     }
   }

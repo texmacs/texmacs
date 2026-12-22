@@ -739,6 +739,21 @@ tmg_system_wait (tmscm arg1, tmscm arg2) {
 }
 
 tmscm
+tmg_system_wait_progress (tmscm arg1, tmscm arg2) {
+  TMSCM_ASSERT_INT (arg1, TMSCM_ARG1, "system-wait-progress");
+  TMSCM_ASSERT_INT (arg2, TMSCM_ARG2, "system-wait-progress");
+
+  int in1= tmscm_to_int (arg1);
+  int in2= tmscm_to_int (arg2);
+
+  // TMSCM_DEFER_INTS;
+  system_wait_progress (in1, in2);
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
+}
+
+tmscm
 tmg_get_show_kbd () {
   // TMSCM_DEFER_INTS;
   bool out= get_show_kbd ();
@@ -11344,6 +11359,7 @@ initialize_glue_basic () {
   tmscm_install_procedure ("bench-print",  tmg_bench_print, 1, 0, 0);
   tmscm_install_procedure ("bench-print-all",  tmg_bench_print_all, 0, 0, 0);
   tmscm_install_procedure ("system-wait",  tmg_system_wait, 2, 0, 0);
+  tmscm_install_procedure ("system-wait-progress",  tmg_system_wait_progress, 2, 0, 0);
   tmscm_install_procedure ("get-show-kbd",  tmg_get_show_kbd, 0, 0, 0);
   tmscm_install_procedure ("set-show-kbd",  tmg_set_show_kbd, 1, 0, 0);
   tmscm_install_procedure ("set-latex-command",  tmg_set_latex_command, 1, 0, 0);

@@ -25,11 +25,13 @@
 #include <vector>
 #include <iostream>
 #include <chrono>
-#include <vector>
+#include <atomic>
+#include <thread>
 
 #undef FAILED
 
 #include "config.h"
+#include "boot.hpp"
 #include "windows64_system.hpp"
 #include "windows64_encoding.hpp"
 #include "windows64_spawn.hpp"
@@ -413,6 +415,7 @@ void texmacs_init_guile_hooks() {
   guile_getenv = texmacs_guile_getenv;
   guile_fprintf = texmacs_guile_fprintf;
   guile_printf = texmacs_guile_printf;
+  guile_process_event = texmacs_guile_process_event;
 #else
   cout << "warning: guile hooks are not available" << LF;
 #endif
@@ -524,10 +527,15 @@ string texmacs_get_application_directory_str() {
 class ScopedHandle {
 
 public:
-  ~ScopedHandle() {
+  void reset() {
     if (h) {
       CloseHandle(h);
+      h = 0;
     }
+  }
+
+  ~ScopedHandle() {
+    reset();
   }
 
   HANDLE h = 0;
@@ -611,37 +619,90 @@ int windows_system(string cmd, string *cmdout, string *cmderr) {
 
   if (cmdout == nullptr && cmderr == nullptr) {
     // If we are here, we launched a command, and we don't want to read
-    // the output, so we immediately return.
-    CloseHandle(hOutWrite.h);
-    CloseHandle(hErrWrite.h);
+    // the output, so we return immediately.
+    hOutWrite.reset();
+    hErrWrite.reset();
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
     return 0;
   }
 
-  // We wait for the application to finish before reading the output
-  // todo : this should be done asynchronously, 
-  // because it can freeze the application
-  WaitForSingleObject(pi.hProcess, 30000);
+  // Close the write ends in the parent first so pipe readers observe EOF when
+  // the child exits or closes its descriptors.
+  hOutWrite.reset();
+  hErrWrite.reset();
 
-  // Close the write pipe handle so the child process stops reading
-  // and we can read the output
-  CloseHandle(hOutWrite.h);
-  CloseHandle(hErrWrite.h);
-
-  DWORD bytesRead;
-  CHAR buffer[4096];
   std::string raw_stdout, raw_stderr;
+  if (are_threads_enabled()) {
+    std::atomic<HANDLE> outThreadHandle (NULL), errThreadHandle (NULL);
+    auto captureThreadHandle = [](std::atomic<HANDLE>& slot) {
+      HANDLE dup = NULL;
+      if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(),
+                          GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+        slot.store(dup, std::memory_order_release);
+      }
+    };
+    auto drainPipe = [&](HANDLE pipeHandle, std::string& dest, std::atomic<HANDLE>& slot) {
+      captureThreadHandle(slot);
+      DWORD bytesRead = 0;
+      CHAR buffer[4096];
+      while (ReadFile(pipeHandle, buffer, sizeof(buffer), &bytesRead, NULL) && bytesRead > 0) {
+        dest.append(buffer, bytesRead);
+      }
+    };
 
-  while (ReadFile(hOutRead.h, buffer, sizeof(buffer), &bytesRead, NULL) && bytesRead > 0) {
-    raw_stdout.append(buffer, bytesRead);
+    std::thread outThread(drainPipe, hOutRead.h, std::ref(raw_stdout), std::ref(outThreadHandle));
+    std::thread errThread(drainPipe, hErrRead.h, std::ref(raw_stderr), std::ref(errThreadHandle));
+
+    // Poll process completion in small slices so the GUI thread can animate the
+    // wait indicator and keep processing OS window messages.
+    DWORD waitRes = WAIT_TIMEOUT;
+    for (int elapsed = 0; elapsed < 30000; elapsed += 50) {
+      waitRes = WaitForSingleObject(pi.hProcess, 50);
+      if (waitRes != WAIT_TIMEOUT) break;
+      system_pump_gui();
+    }
+
+    if (waitRes == WAIT_TIMEOUT) {
+      HANDLE thOut = outThreadHandle.load(std::memory_order_acquire);
+      HANDLE thErr = errThreadHandle.load(std::memory_order_acquire);
+      if (thOut != NULL) CancelSynchronousIo(thOut);
+      if (thErr != NULL) CancelSynchronousIo(thErr);
+    }
+
+    if (outThread.joinable()) outThread.join();
+    if (errThread.joinable()) errThread.join();
+    if (HANDLE thOut = outThreadHandle.load(std::memory_order_relaxed)) CloseHandle(thOut);
+    if (HANDLE thErr = errThreadHandle.load(std::memory_order_relaxed)) CloseHandle(thErr);
+  } else {
+    // Threadless fallback (used automatically in headless mode or with --no-threads):
+    // drain pipes non-blockingly via PeekNamedPipe so large outputs never deadlock.
+    auto drainAvailable = [](HANDLE pipeHandle, std::string& dest) {
+      DWORD avail = 0;
+      CHAR buffer[4096];
+      while (PeekNamedPipe(pipeHandle, NULL, 0, NULL, &avail, NULL) && avail > 0) {
+        DWORD toRead = avail < sizeof(buffer) ? avail : sizeof(buffer);
+        DWORD bytesRead = 0;
+        if (!ReadFile(pipeHandle, buffer, toRead, &bytesRead, NULL) || bytesRead == 0)
+          break;
+        dest.append(buffer, bytesRead);
+      }
+    };
+
+    DWORD waitRes = WAIT_TIMEOUT;
+    for (int elapsed = 0; elapsed < 30000; elapsed += 20) {
+      drainAvailable(hOutRead.h, raw_stdout);
+      drainAvailable(hErrRead.h, raw_stderr);
+      waitRes = WaitForSingleObject(pi.hProcess, 20);
+      if (waitRes != WAIT_TIMEOUT) break;
+      if (!headless_mode) system_pump_gui();
+    }
+
+    drainAvailable(hOutRead.h, raw_stdout);
+    drainAvailable(hErrRead.h, raw_stderr);
   }
-    
-  while (ReadFile(hErrRead.h, buffer, sizeof(buffer), &bytesRead, NULL) && bytesRead > 0) {
-    raw_stderr.append(buffer, bytesRead);
-  }
 
-  WaitForSingleObject(pi.hProcess, 30000);
-
-  DWORD exitCode;
+  DWORD exitCode = 0;
   GetExitCodeProcess(pi.hProcess, &exitCode);
   CloseHandle(pi.hProcess);
   CloseHandle(pi.hThread);

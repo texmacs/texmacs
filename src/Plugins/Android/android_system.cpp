@@ -320,5 +320,6 @@ url texmacs_get_application_directory() {
 void texmacs_init_guile_hooks() {
   guile_fprintf = texmacs_guile_fprintf;
   guile_printf = texmacs_guile_printf;
+  guile_process_event = texmacs_guile_process_event;
   scm_set_log_function(texmacs_guile_log);
 }

@@ -230,7 +230,9 @@ url texmacs_get_application_directory () {
 }
 
 void texmacs_init_guile_hooks() {
-#ifndef SCM_HAVE_HOOKS
+#ifdef SCM_HAVE_HOOKS
+  guile_process_event = texmacs_guile_process_event;
+#else
   cout << "warning: guile hooks are not available" << LF;
 #endif
 }

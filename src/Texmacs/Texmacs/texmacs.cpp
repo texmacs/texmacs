@@ -65,6 +65,11 @@ extern bool texmacs_started;
 bool disable_error_recovery= false;
 bool start_server_flag= false;
 bool headless_mode= false;
+#ifdef TEXMACS_NO_THREADS
+bool disable_threads= true;
+#else
+bool disable_threads= false;
+#endif
 bool open_mode= false;
 string open_mode_url;
 bool tls_no_verify= false;
@@ -84,6 +89,11 @@ bool send_to_single_instance (string);
 bool
 is_headless () {
   return headless_mode;
+}
+
+bool
+are_threads_enabled () {
+  return !headless_mode && !disable_threads;
 }
 
 bool
@@ -441,6 +451,8 @@ set_global_options  (int argc, char** argv)  {
                (s == "-delete-server-data") || (s == "-delete-databases") ||
 	       (s == "-headless") || (s == "-H") || s == "-open");
       else if (s == "-tls-no-verify") tls_no_verify= true;
+      else if (s == "-no-threads" || s == "-disable-threads")
+        disable_threads= true;
       else if (s == "-build-manual") {
         if ((++i)<argc)
           extra_init_cmd << "(build-manual "
@@ -484,6 +496,7 @@ set_global_options  (int argc, char** argv)  {
         cout << "  -W [i] [o] Recursively convert directory into website\n";
         cout << "  -x [cmd]   Execute scheme command\n";
         cout << "  --tls-no-verify  Skip TLS certificate verification\n";
+        cout << "  --no-threads  Disable background threads (automatic in headless mode)\n";
         cout << "  -Oc        TeX characters bitmap clipping off\n";
         cout << "  +Oc        TeX characters bitmap clipping on (default)\n";
         cout << "\nPlease report bugs to <bugs@texmacs.org>\n";
@@ -755,6 +768,8 @@ immediate_options (int argc, char** argv) {
 	     s == "-run-tests")
       headless_mode= true;
 #endif
+    else if (s == "-no-threads" || s == "-disable-threads")
+      disable_threads= true;
     else if (s == "-log-file" && i + 1 < argc) {
       i++;
       char* log_file = argv[i];
@@ -790,6 +805,8 @@ texmacs_entrypoint (int argc, char** argv) {
   windows_delayed_refresh (1000000000);
   TeXmacs_init_paths (argc, argv);
   load_user_preferences ();
+  if (headless_mode || get_user_preference ("disable threads") == "on")
+    disable_threads= true;
 
 
 #ifdef QTTEXMACS

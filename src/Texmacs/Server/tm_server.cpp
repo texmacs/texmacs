@@ -62,6 +62,12 @@ texmacs_wait_handler (string message, string arg, int level) {
     cout << "TeXmacs] Please wait: " << message << " " << arg << "\n";
 }
 
+void
+texmacs_wait_progress_handler (int current, int total) {
+  if (texmacs_started && the_server != NULL)
+    (*the_server)->wait_progress_handler (current, total);
+}
+
 bool is_server_started () {
   return the_server != NULL;
 }
@@ -134,6 +140,7 @@ tm_server_rep::tm_server_rep ()
   initialize_scheme ();
   gui_interpose (texmacs_interpose_handler);
   set_wait_handler (texmacs_wait_handler);
+  set_wait_progress_handler (texmacs_wait_progress_handler);
   if (is_none (tm_init_file))
     tm_init_file= "$TEXMACS_PATH/progs/init-texmacs.scm";
   if (is_none (my_init_file))
@@ -246,6 +253,12 @@ tm_server_rep::wait_handler (string message, string arg) {
     show_wait_indicator (concrete_window () -> win, translate (message), arg);
   else
     cout << "TeXmacs] Please wait: " << message << " " << arg << "\n";
+}
+
+void
+tm_server_rep::wait_progress_handler (int current, int total) {
+  if (has_current_window ())
+    set_wait_indicator_progress (current, total);
 }
 
 void

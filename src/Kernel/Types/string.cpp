@@ -11,6 +11,7 @@
 ******************************************************************************/
 
 #include "string.hpp"
+#include <atomic>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -525,4 +526,48 @@ system_wait (string message, string argument, int level) {
     }
   }
   else the_wait_handler (message, argument, level);
+}
+
+static void (*the_wait_progress_handler) (int, int) = NULL;
+static void (*the_busy_pump_handler) () = NULL;
+static std::atomic<bool> the_gui_freeze_detected (false);
+
+void
+set_wait_progress_handler (void (*routine) (int, int)) {
+  the_wait_progress_handler= routine;
+}
+
+void
+system_wait_progress (int current, int total) {
+  if (the_wait_progress_handler != NULL)
+    the_wait_progress_handler (current, total);
+}
+
+void
+set_busy_pump_handler (void (*routine) ()) {
+  the_busy_pump_handler= routine;
+}
+
+void
+system_pump_gui () {
+  if (the_busy_pump_handler != NULL)
+    the_busy_pump_handler ();
+}
+
+void
+set_gui_freeze_detected (bool flag) {
+  the_gui_freeze_detected.store (flag, std::memory_order_relaxed);
+}
+
+bool
+is_gui_freeze_detected () {
+  return the_gui_freeze_detected.load (std::memory_order_relaxed);
+}
+
+void
+texmacs_guile_process_event () {
+  if (TM_LIKELY (!the_gui_freeze_detected.load (std::memory_order_relaxed)))
+    return;
+  if (the_busy_pump_handler != NULL)
+    the_busy_pump_handler ();
 }

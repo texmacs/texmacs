@@ -11,6 +11,9 @@
 ******************************************************************************/
 
 #include "QTMGuiHelper.hpp"
+#if QT_VERSION >= 0x060000
+#include "QTMWaitDialog.hpp"
+#endif
 #include "qt_tm_widget.hpp"
 #include "qt_utilities.hpp"
 #include "scheme.hpp"
@@ -61,6 +64,9 @@ void
 QTMGuiHelper::aboutToShowMainMenu() {
 BEGIN_SLOT
   //cout << "Show :" << menu_count << LF;
+#if QT_VERSION >= 0x060000
+  QTMFreezeWatchdog::pause();
+#endif
   menu_count++;
 END_SLOT
 }
@@ -69,6 +75,9 @@ void
 QTMGuiHelper::aboutToHideMainMenu() {
 BEGIN_SLOT
   menu_count--;
+#if QT_VERSION >= 0x060000
+  QTMFreezeWatchdog::resume();
+#endif
   //cout << "Hide :" << menu_count << " " << N(waiting_widgets) <<  LF;
   if (menu_count <= 0) {
     menu_count = 0;
@@ -84,6 +93,12 @@ END_SLOT
 void 
 QTMGuiHelper::doPopWaitingWidgets() {
 BEGIN_SLOT
+#if QT_VERSION >= 0x060000
+  if (gui && gui->is_wait_pumping ()) {
+    QTimer::singleShot (50, this, SLOT (doPopWaitingWidgets ()));
+    return;
+  }
+#endif
   if (!is_nil (waiting_widgets)) {
     if (DEBUG_QT)
       debug_qt << "Installing postponed menu" << LF;

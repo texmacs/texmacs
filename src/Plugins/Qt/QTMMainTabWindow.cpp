@@ -166,6 +166,10 @@ static int findCloseButtonTabIndex(QTabBar* tabBar, QPushButton* closeBtn) {
 
 
 QTMMainTabWindow::~QTMMainTabWindow() {
+  for (const BackButtonProvider &entry : mBackButtonProviders) {
+    if (entry.provider) disconnect(entry.provider.data(), nullptr, this, nullptr);
+  }
+  mBackButtonProviders.clear();
   for (QTMMainTab *tab : findChildren<QTMMainTab *>()) {
     disconnect(tab, nullptr, this, nullptr);
   }
@@ -879,6 +883,7 @@ void QTMMainTabWindow::registerBackButtonProvider(
 void QTMMainTabWindow::unregisterBackButtonProvider(QWidget *provider) {
   if (provider == nullptr) return;
 
+  disconnect(provider, nullptr, this, nullptr);
   for (int i = mBackButtonProviders.count() - 1; i >= 0; --i) {
     if (mBackButtonProviders[i].provider == provider) {
       mBackButtonProviders.removeAt(i);

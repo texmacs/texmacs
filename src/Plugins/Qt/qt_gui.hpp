@@ -122,15 +122,18 @@ public:
 ******************************************************************************/
 
 class QTMGuiHelper;
+#if QT_VERSION >= 0x060000
+class QTMWaitDialog;
+#endif
 
 class qt_gui_rep {
   bool           interrupted;
   time_t      interrupt_time;
   QPointer<QTimer> updatetimer;
 #if QT_VERSION >= 0x060000
-  QPointer<QDialog> waitWindow;
-  QPointer<QLabel>  waitLabel;
-  QList<QString> waitDialogs;
+  QPointer<QTMWaitDialog> waitDialog;
+  int  wait_pump_depth;
+  bool updatetimer_was_active;
 #else
   QPointer<QWidget> waitWindow;
   QList<QPointer<QLabel>> waitDialogs;
@@ -179,6 +182,13 @@ public:
   void set_mouse_pointer (string name);
   void set_mouse_pointer (string curs_name, string mask_name);
   void show_wait_indicator (widget w, string message, string arg);
+#if QT_VERSION >= 0x060000
+  void set_wait_progress (int current, int total);
+  void pump_wait_events (bool allow_auto_show);
+  void enter_wait_pump ();
+  void leave_wait_pump ();
+  inline bool is_wait_pumping () const { return wait_pump_depth > 0; }
+#endif
   void show_help_balloon (widget wid, SI x, SI y);
   void add_event (const queued_event& ev);
   bool check_event (int type);
