@@ -106,7 +106,6 @@
   ("buffer management" (get-default-buffer-management) notify-buffer-management)
   ("enable tab" (get-default-enable-tab) notify-restart)
   ("disable texmacs window positioning" "off" noop)
-  ("use experimental keyboard patches" "off" noop)
   ("complex actions" "popups" noop)
   ("interactive questions" (get-default-interactive-questions) noop)
   ("language" (get-locale-language) notify-language)
@@ -164,7 +163,7 @@
     (reset-preference pref)))
 
 (for (pref '("enable tab" "disable texmacs window positioning"
-             "use experimental keyboard patches" "fast environments"
+             "fast environments"
              "show full context" "show table cells" "show focus"
              "show only semantic focus" "semantic editing" "semantic selections"
              "semantic correctness" "remove superfluous invisible"

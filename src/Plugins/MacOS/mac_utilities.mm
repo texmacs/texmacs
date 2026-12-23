@@ -45,6 +45,7 @@
 #include "Qt/QTMWidget.hpp"
 #include "Qt/qt_gui.hpp"
 #include "Qt/qt_utilities.hpp"
+#include "Qt/QTMKeyboard.hpp"
 #endif
 
 #if __MAC_OS_X_VERSION_MIN_REQUIRED >= 1012
@@ -114,7 +115,7 @@ mac_fix_paths () {
 
 NSEvent *
 mac_handler_body (NSEvent *event) {
-  if (get_user_preference("use experimental keyboard patches") == "on") {
+  if (QTM_QT6_KEYBOARD) {
     return event;
   }
   if (([event type] == NSKeyDown) || ([event type] == NSKeyUp)) {
@@ -176,7 +177,7 @@ mac_handler_body (NSEvent *event) {
   return event;
 }
 
-// With the experimental keyboard patches, the keys follow the normal path of
+// With Qt 6, the keys follow the normal path of
 // Qt, except the Command+Tab combinations: the windows of AppKit keep their
 // key down events (keyboard navigation) and only send the key up events to
 // the views, whereas the macOS look and feel binds some of them (A-C-tab is
@@ -186,7 +187,7 @@ static NSEvent *
 mac_command_tab_handler (NSEvent *event) {
   if ([event type] == NSKeyDown && [event keyCode] == kVK_Tab &&
       ([event modifierFlags] & NSCommandKeyMask) != 0 &&
-      get_user_preference ("use experimental keyboard patches") == "on") {
+      QTM_QT6_KEYBOARD) {
     NSWindow *window= [event window];
     NSResponder *view= [window firstResponder];
     Protocol *qt_window= NSProtocolFromString (@"QNSWindowProtocol");
@@ -201,7 +202,7 @@ mac_command_tab_handler (NSEvent *event) {
   
 void 
 mac_install_filter () {
-  if (get_user_preference("use experimental keyboard patches") == "on") {
+  if (QTM_QT6_KEYBOARD) {
 #if NS_BLOCKS_AVAILABLE
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     [NSEvent addLocalMonitorForEventsMatchingMask: NSKeyDownMask

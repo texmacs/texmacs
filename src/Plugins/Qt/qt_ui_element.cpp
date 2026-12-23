@@ -30,6 +30,7 @@
 #include "QTMMenuHelper.hpp"
 #include "QTMStyle.hpp"
 #include "QTMTreeModel.hpp"
+#include "QTMKeyboard.hpp"
 #include "QTMIconManager.hpp"
 #include "QTMResponsiveTabWidget.hpp"
 #include "QTMSettingWidgets.hpp"
@@ -474,7 +475,7 @@ qt_ui_element_rep::as_qaction () {
     case menu_button:
         // a command button with an optional prefix (o, * or v) and
         // keyboard shortcut; if ok does not hold, then the button is greyed
-    if (get_user_preference("use experimental keyboard patches") == "on") {
+    if (QTM_QT6_KEYBOARD) {
       typedef quintuple<widget, command, string, string, int> T;
       T x = open_box<T> (load);
 
@@ -519,7 +520,7 @@ qt_ui_element_rep::as_qaction () {
       else if (pre == "*") {}
       // [mi setOnStateImage:[NSImage imageNamed:@"TMStarMenuBullet"]];
       else if (pre == "o") {}
-    } else { // if "use experimental keyboard patches"
+    } else { // Qt 4 and Qt 5
       typedef quintuple<widget, command, string, string, int> T;
       T x = open_box<T> (load);
 

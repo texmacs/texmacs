@@ -18,6 +18,20 @@
 #include "string.hpp"
 #include "hashmap.hpp"
 
+// The keyboard handling for Qt 6 (formerly the option "use experimental
+// keyboard patches"): see QTMWidget.cpp and QTMKeyboardEvent.cpp.  Qt 4
+// and Qt 5 keep the former handling.
+#if QT_VERSION >= 0x060000
+#define QTM_QT6_KEYBOARD true
+#else
+#define QTM_QT6_KEYBOARD false
+#endif
+
+// X11 and Wayland, whose key events Qt translates with xkbcommon
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MAC) && !defined(Q_OS_ANDROID)
+#define QTM_XKB_KEYBOARD
+#endif
+
 #ifdef OS_MINGW
 enum WindowsNativeModifiers {
     ShiftLeft            = 0x00000001,

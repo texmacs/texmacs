@@ -324,7 +324,7 @@ qt_inputs_list_widget_rep::perform_dialog() {
 #ifdef Q_OS_MAC
     QDialog d (0, Qt::Sheet);
 #else
-    QDialog d (0, Qt::QDialog);
+    QDialog d (0, Qt::Dialog);
 #endif
     QVBoxLayout* vl = new QVBoxLayout(&d);
     QVector<QWidget*> widgets;

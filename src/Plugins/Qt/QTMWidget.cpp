@@ -330,11 +330,18 @@ QTMWidget::kbdEvent (int key, Qt::KeyboardModifiers mods, const QString& s) {
   keyPressEvent (&ev);
 }
 
+#ifdef QTM_XKB_KEYBOARD
+static void xkb_filter_commit (QString& commit, QString const & preedit);
+#endif
+
 void
 QTMWidget::inputMethodEvent (QInputMethodEvent* event) {
   QString const & preedit_string = event->preeditString();
-  QString const & commit_string = event->commitString();
-  
+  QString commit_string = event->commitString();
+#ifdef QTM_XKB_KEYBOARD
+  xkb_filter_commit (commit_string, preedit_string);
+#endif
+
   if (!commit_string.isEmpty()) {
     bool done= false;
 #ifdef OS_MACOS
@@ -429,7 +436,7 @@ QTMWidget::inputMethodEvent (QInputMethodEvent* event) {
 
 #ifdef Q_OS_MAC
 /******************************************************************************
-* Experimental keyboard patches under MacOS
+* Keyboard handling under MacOS (Qt 6)
 *******************************************************************************
 * Qt asks the focus widget whether it overrides a key (ShortcutOverride)
 * before passing the key to the input method, which composes text (dead keys,
@@ -487,7 +494,7 @@ mac_take_handled_key (QKeyEvent* ke) {
 
 #ifdef Q_OS_WIN
 /******************************************************************************
-* Experimental keyboard patches under Windows
+* Keyboard handling under Windows (Qt 6)
 *******************************************************************************
 * Mirror the macOS ShortcutOverride/KeyPress split so shortcuts (Ctrl, Alt,
 * Meta, and special keys such as arrows, Tab or Return) are handled at
@@ -593,7 +600,7 @@ public:
     if (eventType != "windows_dispatcher_MSG" &&
         eventType != "windows_generic_MSG")
       return false;
-    if (get_user_preference ("use experimental keyboard patches") != "on")
+    if (!QTM_QT6_KEYBOARD)
       return false;
     MSG* msg= static_cast<MSG*> (message);
     if (!msg) return false;
@@ -717,6 +724,58 @@ win_ensure_native_filter () {
 }
 #endif
 
+#ifdef QTM_XKB_KEYBOARD
+/******************************************************************************
+* Keyboard handling under X11 and Wayland (Qt 6)
+*******************************************************************************
+* The keys are handled when Qt sends ShortcutOverride (the KeyPress events
+* which follow are ignored), except the keys which the input method takes
+* before: Qt gives each key press to the input method first.  The input
+* method which composes dead keys when no other one is configured (Qt's
+* "compose" input context, also used by the Wayland plug-in of Qt >= 6.7)
+* also takes the dead keys combined with Control, Alt or Meta: "A-^" (Alt
+* and the ^ dead key of a French keyboard) never reaches us, and the pending
+* dead key changes the next key (Alt+^ then e gives "ê").  Only the release
+* of such a key reaches us: when we did not get its press, we reset the input
+* method, which forgets the pending dead key, and handle the key.  Fcitx 5
+* also takes Alt with a dead key, shows the dead key in its pre-edit ("^")
+* and commits its pre-edit when it is reset: we drop the text which the dead
+* key added to the pre-edit, and keep the text before it.
+******************************************************************************/
+
+#include <QInputMethod>
+#include <QSet>
+
+static QSet<quint32> xkb_pressed_codes;
+static bool xkb_resetting_input_method= false;
+static QString xkb_preedit, xkb_previous_preedit;
+
+static void
+xkb_filter_commit (QString& commit, QString const & preedit) {
+  if (xkb_resetting_input_method && commit == xkb_preedit &&
+      commit.startsWith (xkb_previous_preedit))
+    commit= xkb_previous_preedit;
+  if (preedit != xkb_preedit) {
+    xkb_previous_preedit= xkb_preedit;
+    xkb_preedit= preedit;
+  }
+}
+
+static void
+xkb_remember_pressed_key (QKeyEvent* ke) {
+  xkb_pressed_codes.insert (ke->nativeScanCode ());
+}
+
+static bool
+xkb_is_swallowed_dead_key (QKeyEvent* ke) {
+  if (!ke->spontaneous () || ke->isAutoRepeat ()) return false;
+  if (xkb_pressed_codes.remove (ke->nativeScanCode ())) return false;
+  return ke->key () >= Qt::Key_Dead_Grave && ke->key () <= Qt::Key_Dead_Horn &&
+         (ke->modifiers () & (Qt::ControlModifier | Qt::AltModifier |
+                              Qt::MetaModifier)) != 0;
+}
+#endif
+
 QVariant 
 QTMWidget::inputMethodQuery (Qt::InputMethodQuery query) const {
   if (is_nil (tmwid) || !surface()) return QWidget::inputMethodQuery (query);
@@ -729,15 +788,15 @@ QTMWidget::inputMethodQuery (Qt::InputMethodQuery query) const {
 #else
     case Qt::ImEnabled : {
 #ifdef Q_OS_MAC
-      // the current key was handled as a shortcut (experimental patches)
+      // the current key was handled as a shortcut
       if (mac_bypass_input_method &&
-          get_user_preference ("use experimental keyboard patches") == "on")
+          QTM_QT6_KEYBOARD)
         return QVariant (false);
 #endif
 #ifdef Q_OS_WIN
-      // the current key was handled as a shortcut (experimental patches)
+      // the current key was handled as a shortcut
       if (win_bypass_input_method &&
-          get_user_preference ("use experimental keyboard patches") == "on")
+          QTM_QT6_KEYBOARD)
         return QVariant (false);
 #endif
       return QVariant (true);
@@ -1100,7 +1159,7 @@ QTMWidget::event (QEvent* event) {
   }
 #endif
 
-  if (get_user_preference("use experimental keyboard patches") == "on") {
+  if (QTM_QT6_KEYBOARD) {
 #ifdef Q_OS_WIN
     win_ensure_native_filter ();
 #endif
@@ -1113,6 +1172,9 @@ QTMWidget::event (QEvent* event) {
       QKeyEvent *ke = static_cast<QKeyEvent*> (event);
       if (!win_take_handled_key (ke)) keyPressEvent (ke);
 #endif
+#ifdef QTM_XKB_KEYBOARD
+      xkb_remember_pressed_key (static_cast<QKeyEvent*> (event));
+#endif
       return true;
     }
 #ifdef Q_OS_MAC
@@ -1121,12 +1183,28 @@ QTMWidget::event (QEvent* event) {
 #ifdef Q_OS_WIN
     if (event->type() == QEvent::KeyRelease) win_forget_handled_key ();
 #endif
-    if (event->type() == QEvent::ShortcutOverride) {
-      cout << "ShortcutOverride event caught" << LF;
+#ifdef QTM_XKB_KEYBOARD
+    if (event->type() == QEvent::KeyRelease) {
       QKeyEvent *ke = static_cast<QKeyEvent*> (event);
-      QString key_combination = QKeySequence(ke->modifiers() | ke->key()).toString();
-      string key_combination_str = from_qstring(key_combination);
-      cout << "Experimental keyboard receive: " << key_combination_str << LF;
+      if (xkb_is_swallowed_dead_key (ke)) {
+        xkb_resetting_input_method= true;
+        QGuiApplication::inputMethod ()->reset ();
+        xkb_resetting_input_method= false;
+        QKeyEvent press (QEvent::KeyPress, ke->key (), ke->modifiers (),
+                         ke->nativeScanCode (), ke->nativeVirtualKey (),
+                         ke->nativeModifiers ());
+        keyPressEvent (&press);
+        event->accept ();
+        return true;
+      }
+    }
+#endif
+    if (event->type() == QEvent::ShortcutOverride) {
+      QKeyEvent *ke = static_cast<QKeyEvent*> (event);
+      if (DEBUG_QT && DEBUG_KEYBOARD)
+        debug_qt << "shortcut override: "
+                 << from_qstring (QKeySequence (ke->modifiers () | ke->key ()).toString ())
+                 << LF;
 #ifdef Q_OS_MAC
       mac_forget_handled_key ();
       if (!ke->spontaneous () || !mac_is_shortcut_key (ke)) {
@@ -1142,6 +1220,9 @@ QTMWidget::event (QEvent* event) {
         return true;
       }
       win_remember_handled_key (ke);
+#endif
+#ifdef QTM_XKB_KEYBOARD
+      xkb_remember_pressed_key (ke);
 #endif
       keyPressEvent (ke);
       event->accept();
@@ -1229,6 +1310,10 @@ QTMWidget::focusOutEvent (QFocusEvent * event) {
   
   if (DEBUG_QT)
     debug_qt << "FOCUSOUT: " << tm_widget()->type_as_string() << LF;
+#ifdef QTM_XKB_KEYBOARD
+  xkb_pressed_codes.clear ();
+  xkb_preedit= xkb_previous_preedit= QString ();
+#endif
 
   the_gui -> process_keyboard_focus (tm_widget(), false, texmacs_time());
   

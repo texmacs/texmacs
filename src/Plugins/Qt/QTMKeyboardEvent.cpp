@@ -87,7 +87,7 @@ void QTMKeyboardEvent::patchForMingw() {
       debug_qt << "assuming it's an AltGr key code" << LF;
     }
 #ifdef Q_OS_WIN
-    if (get_user_preference ("use experimental keyboard patches") == "on") {
+    if (QTM_QT6_KEYBOARD) {
       if ((mEvent.nativeModifiers() & AltLeft) == 0) removeAlt();
       if ((mEvent.nativeModifiers() & ControlRight) == 0) removeControl();
       return;
@@ -106,7 +106,7 @@ bool QTMKeyboardEvent::patchForShift() {
           || (unic > 0 && unic < 255 && mKey > 32 && isShift() && isControl());
 #endif
 #ifdef Q_OS_MAC
-  if (get_user_preference("use experimental keyboard patches") == "on") {
+  if (QTM_QT6_KEYBOARD) {
     shifted = (shifted && unic > 0) 
             || (unic > 0 && unic < 255 && mKey > 32 && isShift() && isMeta());
   }
@@ -280,7 +280,7 @@ void QTMKeyboardEvent::computeModifiers() {
 
 #ifdef Q_OS_MAC
 /******************************************************************************
-* Command and Control combinations under MacOS (experimental keyboard patches)
+* Command and Control combinations under MacOS (Qt 6)
 *******************************************************************************
 * The text of the Qt key events does not tell which character was typed in
 * combination with Command or Control: some layouts ignore Shift when Command
@@ -361,7 +361,7 @@ QTMKeyboardEvent::handleMacCommandKey () {
 
 #ifdef Q_OS_WIN
 /******************************************************************************
-* Ctrl, Alt and Meta combinations under Windows (experimental keyboard patches)
+* Ctrl, Alt and Meta combinations under Windows (Qt 6)
 *******************************************************************************
 * The text of Qt key events does not reliably give the character typed with
 * Ctrl, Alt or Meta: Ctrl+Alt+M gives "M", Ctrl+Alt+= gives "times"/"}" on
@@ -444,6 +444,34 @@ QTMKeyboardEvent::handleWinCommandKey () {
 }
 #endif
 
+#ifdef QTM_XKB_KEYBOARD
+/******************************************************************************
+* Dead keys with Control, Alt or Meta under X11 and Wayland (Qt 6)
+*******************************************************************************
+* Qt gives the dead keys of the keyboard layout as Qt::Key_Dead_* keys
+* without text, which the dead map turns into accent prefixes ("hat",
+* "umlaut", ...).  Combined with Control, Alt or Meta (the Windows key), they
+* rather give the character typed with "dead key, space", like under MacOS
+* and Windows: "A-^" for Alt and the ^ dead key of a French keyboard, "M-\""
+* for Meta, Shift and the ' dead key of the U.S. International layout.  The
+* input method usually takes the presses of these keys: see QTMWidget.cpp.
+******************************************************************************/
+
+bool
+QTMKeyboardEvent::handleXkbDeadKey () {
+  switch (mKey) {
+  case Qt::Key_Dead_Grave: mTexmacsKeyCombination= "`"; break;
+  case Qt::Key_Dead_Acute: mTexmacsKeyCombination= "'"; break;
+  case Qt::Key_Dead_Circumflex: mTexmacsKeyCombination= "^"; break;
+  case Qt::Key_Dead_Tilde: mTexmacsKeyCombination= "~"; break;
+  case Qt::Key_Dead_Diaeresis: mTexmacsKeyCombination= "\""; break;
+  default: return false;
+  }
+  removeShift ();
+  return true;
+}
+#endif
+
 void QTMKeyboardEvent::handleKeyboardEvent() {
   if (DEBUG_QT && DEBUG_KEYBOARD) {
     printDebugInformations();
@@ -452,7 +480,7 @@ void QTMKeyboardEvent::handleKeyboardEvent() {
   patchForMingw();
 
 #ifdef Q_OS_WIN
-  if (get_user_preference ("use experimental keyboard patches") == "on" &&
+  if (QTM_QT6_KEYBOARD &&
       (isControl () || isAlt () || isMeta ()) &&
       !mKeyboard.keymap ()->contains (mKey) &&
       handleWinCommandKey ()) {
@@ -462,9 +490,18 @@ void QTMKeyboardEvent::handleKeyboardEvent() {
   }
 #endif
 
+#ifdef QTM_XKB_KEYBOARD
+  if (QTM_QT6_KEYBOARD &&
+      (isControl () || isAlt () || isMeta ()) &&
+      handleXkbDeadKey ()) {
+    computeModifiers ();
+    return;
+  }
+#endif
+
   if (!handleQtKeyAny()) {
 #ifdef Q_OS_MAC
-    if (get_user_preference ("use experimental keyboard patches") != "on" ||
+    if (!QTM_QT6_KEYBOARD ||
         !handleMacCommandKey ())
 #endif
     handleKeyboardByTexmacs();

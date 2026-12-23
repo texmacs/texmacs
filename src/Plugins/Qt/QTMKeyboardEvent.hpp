@@ -103,6 +103,9 @@ protected:
 #ifdef Q_OS_WIN
     bool handleWinCommandKey ();
 #endif
+#ifdef QTM_XKB_KEYBOARD
+    bool handleXkbDeadKey ();
+#endif
 
     void handleKeyboardByTexmacs();
 
