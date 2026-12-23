@@ -93,6 +93,8 @@
   ("Remote control" (toggle-remote-control-mode)))
 
 (menu-bind texmacs-popup-menu
+  (link clipboard-popup-menu)
+  ---
   (link focus-menu))
 
 (tm-menu (texmacs-popup-menu)

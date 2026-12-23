@@ -107,3 +107,18 @@
           (link preferences-menu)))
   (if (use-popups?)
       ("Preferences" (open-preferences))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Clipboard items of the popup menu (right click)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(menu-bind clipboard-popup-menu
+  (when (or (selection-active-any?)
+            (and (in-graphics?)
+                 (graphics-selection-active?)))
+    ("Copy" (kbd-copy))
+    ("Cut" (kbd-cut)))
+  ("Paste" (kbd-paste))
+  (if (detailed-menus?)
+      (-> "Paste from"
+          (link clipboard-paste-import-menu))))

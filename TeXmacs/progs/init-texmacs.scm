@@ -167,7 +167,7 @@
            file-menu go-menu buffer-go-menu
            new-file-menu load-menu save-menu
            print-menu print-menu-inline close-menu)
-(lazy-menu (texmacs menus edit-menu) edit-menu)
+(lazy-menu (texmacs menus edit-menu) edit-menu clipboard-popup-menu)
 (lazy-menu (texmacs menus view-menu) view-menu texmacs-bottom-toolbars)
 (lazy-menu (texmacs menus tools-menu) tools-menu)
 (lazy-menu (texmacs menus preferences-menu) preferences-menu page-setup-menu)
