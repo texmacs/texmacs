@@ -14,7 +14,14 @@
 
 The Windows and Linux lists only contain the most common system shortcuts:
 they depend on the version and the configuration of the desktop.
+
+``INPUT_METHODS[name][stroke] = reason``: keys taken by the input methods
+of Linux in their default configuration.  Most of them start a mode (emoji,
+quick phrase, ...) which also takes the next keys, so that they are never
+typed, even with ``--unsafe``.
 """
+
+import os
 
 from . import keys as K
 
@@ -102,6 +109,30 @@ RESERVED = {
 }
 
 
+INPUT_METHODS = {
+    "ibus": {
+        "M-.": "IBus emoji",
+        "M-;": "IBus emoji",
+        "C-U": "IBus Unicode input",
+    },
+    "fcitx": {
+        "M-`": "Fcitx quick phrase",
+        "M-;": "Fcitx quick phrase",
+        "C-;": "Fcitx clipboard",
+    },
+}
+
+
+def input_method():
+    """The input method of the session under Linux ("ibus", "fcitx" or
+    None), from $TMKBD_IM (linux/session.sh) or $QT_IM_MODULE."""
+    im = os.environ.get("TMKBD_IM") or os.environ.get("QT_IM_MODULE") or ""
+    for name in INPUT_METHODS:
+        if im.startswith(name):
+            return name
+    return None
+
+
 def _matches(seq, plat, index, value):
     table = RESERVED.get(plat, {})
     out = []
@@ -119,3 +150,11 @@ def os_reserved(seq, plat):
 def not_typed(seq, plat):
     """Strokes of the sequence which the test must not type."""
     return _matches(seq, plat, 2, False)
+
+
+def im_reserved(seq, plat):
+    """Strokes of the sequence which the input method takes (Linux)."""
+    if plat != "linux":
+        return []
+    table = INPUT_METHODS.get(input_method(), {})
+    return [(s, table[s]) for s in K.split_sequence(seq) if s in table]

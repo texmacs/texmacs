@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """Test that the documented keyboard shortcuts reach the TeXmacs editor.
 
-The program launches TeXmacs with a temporary profile (look and feel and
-"use experimental keyboard patches" chosen on the command line), types every
-shortcut of shortcuts.json with *native* key events of the platform, and
-checks that the editor receives exactly the expected TeXmacs key strings
-(for instance "M-C-t" for Control+Command+T on macOS).  Keystrokes are
-captured before they are executed, so the test never runs any command.
+The program launches TeXmacs with a temporary profile (look and feel chosen
+on the command line), types every shortcut of shortcuts.json with *native*
+key events of the platform, and checks that the editor receives exactly the
+expected TeXmacs key strings (for instance "M-C-t" for Control+Command+T on
+macOS).  Keystrokes are captured before they are executed, so the test never
+runs any command.
 
 Platforms (see injectors/):
   macOS    in-process NSEvent injector (no Accessibility permission needed)
   Windows  SendInput        (TeXmacs must stay in the foreground)
-  Linux    XTest on X11/XWayland (TeXmacs must keep the keyboard focus)
+  Linux    XTest on X11 (TeXmacs must keep the keyboard focus), or a virtual
+           keyboard under Wayland (see linux/ to run the test in Docker)
 
 Examples:
-  python3 kbd_test.py                       # all shortcuts, patches on
-  python3 kbd_test.py --patches off         # compare with the default code
+  python3 kbd_test.py                       # all shortcuts
   python3 kbd_test.py --only 'M-|accent'    # subset (regular expression)
   python3 kbd_test.py --keys 'M-C-t N b' 'C-x C-s'   # ad hoc sequences
 
@@ -56,6 +56,9 @@ def make_injector(plat, comm_dir, get_pid, workdir, exe, forced=None):
     if kind in ("linux", "x11"):
         from injectors.x11 import X11Injector
         return X11Injector(comm_dir, get_pid)
+    if kind == "wayland":
+        from injectors.wayland import WaylandInjector
+        return WaylandInjector(comm_dir, get_pid, workdir)
     raise SystemExit("unknown injector %r" % kind)
 
 
@@ -119,8 +122,6 @@ def main():
     ap.add_argument("--texmacs", help="TeXmacs executable to test")
     ap.add_argument("--look-and-feel", help="look and feel (default: the "
                     "platform default: macos, windows or gnome)")
-    ap.add_argument("--patches", choices=("on", "off"), default="on",
-                    help='value of "use experimental keyboard patches"')
     ap.add_argument("--native-menubar", choices=("on", "off"),
                     help='value of "use native menubar" (default: the '
                     'TeXmacs default); with "on", the menus of macOS also '
@@ -132,7 +133,8 @@ def main():
     ap.add_argument("--only", help="regular expression on id/doc/source/keys")
     ap.add_argument("--keys", nargs="+",
                     help="test these TeXmacs key sequences instead")
-    ap.add_argument("--injector", help="force an injector (macos, windows, x11)")
+    ap.add_argument("--injector", help="force an injector (macos, windows, "
+                    "x11, wayland)")
     ap.add_argument("--no-populate-menus", action="store_true",
                     help="(macOS) do not open the menus before testing")
     ap.add_argument("--unsafe", action="store_true",
@@ -163,13 +165,15 @@ def main():
 
     items = load_plan(args, plat)
     # never type the system shortcuts which would quit or hide the
-    # application, lock the session, ... (kbdlib/reserved.py)
+    # application, lock the session, ..., nor those of the input method
+    # (kbdlib/reserved.py)
     skipped = []
     plan = []
     for e in items:
         k = e.get("resolved", {}).get(plat, {}).get("keys", e["source"])
-        e["os_reserved"] = R.os_reserved(k, plat)
-        if R.not_typed(k, plat) and not args.unsafe:
+        im = R.im_reserved(k, plat)
+        e["os_reserved"] = R.os_reserved(k, plat) + im
+        if im or (R.not_typed(k, plat) and not args.unsafe):
             skipped.append(e)
         else:
             plan.append(e)
@@ -183,7 +187,6 @@ def main():
     shutil.rmtree(home, ignore_errors=True)
     prefs = {
         "look and feel": laf,
-        "use experimental keyboard patches": args.patches,
     }
     if args.native_menubar:
         prefs["use native menubar"] = args.native_menubar
@@ -203,12 +206,12 @@ def main():
 
     log = os.path.join(workdir, "texmacs.log")
     print("TeXmacs:        %s" % exe)
-    print("look and feel:  %s, experimental keyboard patches: %s%s" % (
-        laf, args.patches, ", native menubar: %s" % args.native_menubar
+    print("look and feel:  %s%s" % (
+        laf, ", native menubar: %s" % args.native_menubar
         if args.native_menubar else ""))
     print("injector:       %s" % injector.name)
-    print("shortcuts:      %d to test (%d reserved by the system, not typed)"
-          % (len(plan), len(skipped)))
+    print("shortcuts:      %d to test (%d reserved by the system or the "
+          "input method, not typed)" % (len(plan), len(skipped)))
     print("work directory: %s" % workdir)
     sys.stdout.flush()
 
@@ -285,11 +288,13 @@ def main():
         for e in reserved:
             show(e)
     if skipped:
-        print("\nNOT TYPED (%d, reserved by the system):" % len(skipped))
+        print("\nNOT TYPED (%d, reserved by the system or the input method):"
+              % len(skipped))
         for e in skipped:
             k = e.get("resolved", {}).get(plat, {}).get("keys", e["source"])
             print("  %-28s (%s: %s) %s" % (k[:28], e["doc"], e["source"][:40],
-                  "; ".join("%s = %s" % x for x in R.not_typed(k, plat))))
+                  "; ".join("%s = %s" % x for x in
+                            R.not_typed(k, plat) + R.im_reserved(k, plat))))
     if args.verbose:
         print("\nPASSED:")
         for e in plan:
@@ -298,7 +303,6 @@ def main():
     if args.report:
         with open(args.report, "w", encoding="utf-8") as f:
             json.dump({"platform": plat, "look_and_feel": laf,
-                       "patches": args.patches,
                        "native_menubar": args.native_menubar or "default",
                        "counts": counts,
                        "not_typed": [e["id"] for e in skipped],

@@ -271,7 +271,6 @@ def resolve(entries, exe, look_and_feel, workdir, timeout):
     home = os.path.join(workdir, "home-" + look_and_feel)
     TM.write_preferences(home, {
         "look and feel": look_and_feel,
-        "use experimental keyboard patches": "on",
     })
     log = os.path.join(workdir, "resolve-%s.log" % look_and_feel)
     proc = TM.launch(exe, home, RESOLVE_SCM,
@@ -374,8 +373,7 @@ def write_markdown(entries, path, resolved_platforms):
              "feel (`Edit → Preferences → General → Look and feel`), exactly as "
              "the documentation renders them. The same list is stored in "
              "`shortcuts.json` and is used by `kbd_test.py`, which checks that "
-             "the shortcuts really reach the editor when the preference "
-             "`use experimental keyboard patches` is on.")
+             "the shortcuts really reach the editor.")
     L.append("")
     L.append("## Conventions")
     L.append("")
