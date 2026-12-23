@@ -48,6 +48,7 @@
 #include <QTranslator>
 #include <QLocale>
 #include <QMimeData>
+#include <QTextDocumentFragment>
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QLibraryInfo>
@@ -264,6 +265,27 @@ qt_gui_rep::~qt_gui_rep()  {
  * interclient communication
  ******************************************************************************/
 
+static QByteArray
+clipboard_text (const QMimeData* md) {
+  // The plain text of the clipboard, for pasting it in a given format
+  // ("Paste from"). Some applications put only HTML on the clipboard, and a
+  // read can fail (Qt under Wayland then keeps an empty result for the
+  // format): try the textual formats one after the other (UTF8_STRING is
+  // offered by many applications under Wayland), then the text of the HTML.
+  QByteArray buf= md->text ().toUtf8 ();
+  if (!buf.isEmpty ()) return buf;
+  const char* types[]= { "text/plain;charset=utf-8", "text/plain",
+                         "UTF8_STRING" };
+  for (const char* type: types)
+    if (md->hasFormat (type)) {
+      buf= md->data (type);
+      if (!buf.isEmpty ()) return buf;
+    }
+  if (md->hasHtml ())
+    buf= QTextDocumentFragment::fromHtml (md->html ()).toPlainText ().toUtf8 ();
+  return buf;
+}
+
 bool
 qt_gui_rep::get_selection (string key, tree& t, string& s, string format) {
   if (DEBUG_QT)
@@ -343,14 +365,7 @@ qt_gui_rep::get_selection (string key, tree& t, string& s, string format) {
   }
   else if (format == "html" && md->hasHtml ())
     buf = md->html().toUtf8 ();
-  else if (format == "verbatim"
-           && (get_preference ("verbatim->texmacs:encoding") == "utf-8" ||
-               get_preference ("verbatim->texmacs:encoding") == "auto"  ))
-    buf = md->text().toUtf8 ();
-  else {
-    if (md->hasFormat ("plain/text")) buf = md->data ("plain/text").data();
-    else buf = md->text().toUtf8 ();
-  }
+  else buf = clipboard_text (md);
   if (!(buf.isEmpty())) s << string (buf.constData(), buf.size());
   if (input_format == "html-snippet" && seems_buggy_html_paste (s))
     s = correct_buggy_html_paste (s);
