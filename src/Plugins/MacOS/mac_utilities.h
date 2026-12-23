@@ -35,6 +35,12 @@ void mac_title_bar_double_click (QWidget* widget);
 // Placement of Qt tool tips (in points)
 double mac_tooltip_cursor_height ();
 double mac_tooltip_raise ();
+// Character (UTF-8) typed by the key with the given native key code in the
+// current keyboard layout, when only the given modifiers are pressed.  If
+// complete_dead_keys holds, dead keys give the character typed when they are
+// followed by a space.  Returns "" if the key does not give any character.
+string mac_key_character (int keycode, bool shift, bool option, bool command,
+                          bool complete_dead_keys);
 #endif
 
 #endif // MAC_UTILITIES_H

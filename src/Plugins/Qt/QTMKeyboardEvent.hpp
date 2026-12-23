@@ -97,6 +97,12 @@ protected:
     bool handleQtKeyAny ();
     bool handleQtKeyMap ();
     bool handleQtDeadMap ();
+#ifdef Q_OS_MAC
+    bool handleMacCommandKey ();
+#endif
+#ifdef Q_OS_WIN
+    bool handleWinCommandKey ();
+#endif
 
     void handleKeyboardByTexmacs();
 

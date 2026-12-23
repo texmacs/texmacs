@@ -427,6 +427,296 @@ QTMWidget::inputMethodEvent (QInputMethodEvent* event) {
   event->accept();
 }  
 
+#ifdef Q_OS_MAC
+/******************************************************************************
+* Experimental keyboard patches under MacOS
+*******************************************************************************
+* Qt asks the focus widget whether it overrides a key (ShortcutOverride)
+* before passing the key to the input method, which composes text (dead keys,
+* input methods for Asian languages) and then sends the key (KeyPress).  We
+* handle shortcuts (combinations with Command or Control, special keys such
+* as arrows, Tab or Return) as soon as their ShortcutOverride arrives, so
+* that neither Qt nor Cocoa can take them, and the input method is bypassed
+* for these keys.  Keys which give text are handled after the input method
+* (KeyPress or InputMethod events): "dead key, e" gives "é", and the keys
+* typed during a composition only reach us through the input method.
+* Key presses whose ShortcutOverride was handled are ignored.  Native menus
+* send ShortcutOverride events without native information before sending
+* the key again to the window: these events are not handled.
+******************************************************************************/
+
+static bool    mac_handled= false;
+static ulong   mac_handled_time= 0;
+static quint32 mac_handled_code= 0;
+static quint32 mac_handled_modifiers= 0;
+static bool    mac_bypass_input_method= false;
+
+static bool
+mac_is_shortcut_key (QKeyEvent* ke) {
+  if ((ke->modifiers () & (Qt::ControlModifier | Qt::MetaModifier)) != 0)
+    return true;
+  return ke->key () != Qt::Key_Space &&
+         tmapp()->keyboard().keymap()->contains (ke->key ());
+}
+
+static void
+mac_remember_handled_key (QKeyEvent* ke) {
+  mac_handled= true;
+  mac_handled_time= ke->timestamp ();
+  mac_handled_code= ke->nativeVirtualKey ();
+  mac_handled_modifiers= ke->nativeModifiers ();
+  mac_bypass_input_method= true;
+}
+
+static void
+mac_forget_handled_key () {
+  mac_handled= false;
+  mac_bypass_input_method= false;
+}
+
+static bool
+mac_take_handled_key (QKeyEvent* ke) {
+  bool r= mac_handled &&
+          ke->timestamp () == mac_handled_time &&
+          ke->nativeVirtualKey () == mac_handled_code &&
+          ke->nativeModifiers () == mac_handled_modifiers;
+  mac_forget_handled_key ();
+  return r;
+}
+#endif
+
+#ifdef Q_OS_WIN
+/******************************************************************************
+* Experimental keyboard patches under Windows
+*******************************************************************************
+* Mirror the macOS ShortcutOverride/KeyPress split so shortcuts (Ctrl, Alt,
+* Meta, and special keys such as arrows, Tab or Return) are handled at
+* ShortcutOverride and bypass the input method, while plain/dead-key text
+* goes through the input method and KeyPress.  AltGr (ControlLeft | AltRight)
+* is stripped only for the modifiers that are not also pressed on the other
+* side (AltLeft / ControlRight), so C-<AltGr>, A-<AltGr> and A-C-<AltGr>
+* remain shortcuts.
+*
+* A QAbstractNativeEventFilter on windows_dispatcher_MSG intercepts two cases
+* before TranslateMessage / QWindowsKeyMapper run:
+*   1. dead keys combined with Ctrl, Alt or Meta (otherwise Qt6 swallows M-`
+*      and M-~ completely and leaves a pending dead key in the thread buffer
+*      that leaks into the next keystroke);
+*   2. Shift+F10 (otherwise Windows/Qt turns it into a context menu event
+*      instead of delivering S-F10 to the editor).
+******************************************************************************/
+
+#include <QAbstractNativeEventFilter>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+static bool    win_handled= false;
+static ulong   win_handled_time= 0;
+static quint32 win_handled_code= 0;
+static quint32 win_handled_modifiers= 0;
+static bool    win_bypass_input_method= false;
+
+static bool
+win_is_altgr (QKeyEvent* ke) {
+#ifdef OS_MINGW
+  const quint32 controlAlt= ControlLeft | AltRight;
+  return (ke->nativeModifiers () & controlAlt) == controlAlt;
+#else
+  (void) ke;
+  return false;
+#endif
+}
+
+static bool
+win_is_shortcut_key (QKeyEvent* ke) {
+  int k= ke->key ();
+  if (k == Qt::Key_Shift || k == Qt::Key_Control || k == Qt::Key_Alt ||
+      k == Qt::Key_Meta || k == Qt::Key_AltGr)
+    return false;
+  Qt::KeyboardModifiers m=
+      ke->modifiers () & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+#ifdef OS_MINGW
+  if (win_is_altgr (ke)) {
+    if ((ke->nativeModifiers () & ControlRight) == 0)
+      m &= ~Qt::ControlModifier;
+    if ((ke->nativeModifiers () & AltLeft) == 0)
+      m &= ~Qt::AltModifier;
+  }
+#endif
+  if (m != 0)
+    return true;
+  return k != Qt::Key_Space &&
+         tmapp()->keyboard().keymap()->contains (k);
+}
+
+static void
+win_remember_handled_key (QKeyEvent* ke) {
+  win_handled= true;
+  win_handled_time= ke->timestamp ();
+  win_handled_code= ke->nativeVirtualKey ();
+  win_handled_modifiers= ke->nativeModifiers ();
+  win_bypass_input_method= true;
+}
+
+static void
+win_forget_handled_key () {
+  win_handled= false;
+  win_bypass_input_method= false;
+}
+
+static bool
+win_take_handled_key (QKeyEvent* ke) {
+  bool r= win_handled &&
+          ke->timestamp () == win_handled_time &&
+          ke->nativeVirtualKey () == win_handled_code &&
+          ke->nativeModifiers () == win_handled_modifiers;
+  win_forget_handled_key ();
+  return r;
+}
+
+class QTMWinKeyboardFilter : public QAbstractNativeEventFilter {
+public:
+  bool swallow_f10_up= false;
+
+  bool nativeEventFilter (const QByteArray& eventType, void* message,
+#if QT_VERSION >= 0x060000
+                          qintptr* result
+#else
+                          long* result
+#endif
+                          ) override {
+    if (eventType != "windows_dispatcher_MSG" &&
+        eventType != "windows_generic_MSG")
+      return false;
+    if (get_user_preference ("use experimental keyboard patches") != "on")
+      return false;
+    MSG* msg= static_cast<MSG*> (message);
+    if (!msg) return false;
+    if ((msg->message == WM_SYSKEYUP || msg->message == WM_KEYUP) &&
+        msg->wParam == VK_F10 && swallow_f10_up) {
+      swallow_f10_up= false;
+      if (result) *result= 0;
+      return true;
+    }
+    if (msg->message != WM_KEYDOWN && msg->message != WM_SYSKEYDOWN)
+      return false;
+    QTMWidget* w= qobject_cast<QTMWidget*> (QApplication::focusWidget ());
+    if (!w) return false;
+
+    UINT vk= (UINT) msg->wParam;
+    UINT scan= (UINT) ((msg->lParam >> 16) & 0xFF);
+    bool lctrl= (GetKeyState (VK_LCONTROL) & 0x8000) != 0;
+    bool rctrl= (GetKeyState (VK_RCONTROL) & 0x8000) != 0;
+    bool lalt = (GetKeyState (VK_LMENU)    & 0x8000) != 0;
+    bool ralt = (GetKeyState (VK_RMENU)    & 0x8000) != 0;
+    bool lwin = (GetKeyState (VK_LWIN)     & 0x8000) != 0;
+    bool rwin = (GetKeyState (VK_RWIN)     & 0x8000) != 0;
+    bool shift= (GetKeyState (VK_SHIFT)    & 0x8000) != 0;
+    bool altgr= lctrl && ralt;
+    bool has_ctrl= altgr ? rctrl : (lctrl || rctrl);
+    bool has_alt = altgr ? lalt  : (lalt  || ralt);
+    bool has_meta= lwin || rwin;
+
+    if (DEBUG_QT && DEBUG_KEYBOARD)
+      debug_qt << "win filter " << eventType.constData ()
+               << " msg=" << (int) msg->message
+               << " vk=" << (int) vk
+               << " s=" << (int) shift
+               << " c=" << (int) has_ctrl
+               << " a=" << (int) has_alt
+               << " m=" << (int) has_meta
+               << " ag=" << (int) altgr << LF;
+
+    quint32 nativeMods= 0;
+#ifdef OS_MINGW
+    if (shift) nativeMods |= ShiftLeft;
+    if (lctrl) nativeMods |= ControlLeft;
+    if (rctrl) nativeMods |= ControlRight;
+    if (lalt)  nativeMods |= AltLeft;
+    if (ralt)  nativeMods |= AltRight;
+    if (lwin)  nativeMods |= MetaLeft;
+    if (rwin)  nativeMods |= MetaRight;
+#endif
+
+    // Case 1: Shift+F10 would otherwise trigger the context menu
+    if (vk == VK_F10 && shift && !has_ctrl && !has_alt && !has_meta) {
+      swallow_f10_up= true;
+      win_forget_handled_key ();
+      QKeyEvent ev (QEvent::KeyPress, Qt::Key_F10, Qt::ShiftModifier,
+                    scan, vk, nativeMods);
+      QCoreApplication::sendEvent (w, &ev);
+      if (result) *result= 0;
+      return true;
+    }
+
+    // Case 2: dead key combined with Ctrl, Alt or Meta
+    if (has_ctrl || has_alt || has_meta) {
+      if (vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT ||
+          vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL ||
+          vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU ||
+          vk == VK_LWIN || vk == VK_RWIN ||
+          vk == VK_CAPITAL || vk == VK_NUMLOCK || vk == VK_SCROLL)
+        return false;
+      BYTE st[256]= { 0 };
+      if (shift) st[VK_SHIFT]= 0x80;
+      if (altgr) {
+        st[VK_CONTROL]= 0x80;
+        st[VK_MENU]= 0x80;
+      }
+      WCHAR buf[8]= { 0 };
+      // Flush any dead key left by an earlier message before probing/sending.
+      auto flush_dead= [] () {
+        BYTE empty[256]= { 0 };
+        WCHAR tmp[8]= { 0 };
+        HKL hkl= GetKeyboardLayout (0);
+        int fn= ToUnicodeEx (VK_SPACE, MapVirtualKeyExW (VK_SPACE, 0, hkl),
+                             empty, tmp, 8, 0, hkl);
+        if (DEBUG_QT && DEBUG_KEYBOARD && (fn != 1 || tmp[0] != ' '))
+          debug_qt << "win filter cleared dead key fn=" << fn
+                   << " tmp0=" << (int) tmp[0] << LF;
+        MSG deadMsg;
+        while (PeekMessageW (&deadMsg, NULL, WM_DEADCHAR, WM_DEADCHAR, PM_REMOVE)) {}
+        while (PeekMessageW (&deadMsg, NULL, WM_SYSDEADCHAR, WM_SYSDEADCHAR, PM_REMOVE)) {}
+      };
+      flush_dead ();
+      int n= ToUnicodeEx (vk, scan, st, buf, 8, 0x4, GetKeyboardLayout (0));
+      if (DEBUG_QT && DEBUG_KEYBOARD)
+        debug_qt << "win filter ToUnicodeEx vk=" << (int) vk
+                 << " n=" << n << " buf0=" << (int) buf[0] << LF;
+      if (n < 0) {
+        Qt::KeyboardModifiers mods= Qt::NoModifier;
+        if (lctrl || rctrl) mods |= Qt::ControlModifier;
+        if (lalt  || ralt)  mods |= Qt::AltModifier;
+        if (has_meta)       mods |= Qt::MetaModifier;
+        if (shift)          mods |= Qt::ShiftModifier;
+        win_forget_handled_key ();
+        QKeyEvent ev (QEvent::KeyPress, 0, mods, scan, vk, nativeMods);
+        QCoreApplication::sendEvent (w, &ev);
+        flush_dead ();
+        if (result) *result= 0;
+        return true;
+      }
+    }
+    return false;
+  }
+};
+
+static void
+win_ensure_native_filter () {
+  static bool installed= false;
+  if (!installed && qApp) {
+    static QTMWinKeyboardFilter filter;
+    qApp->installNativeEventFilter (&filter);
+    installed= true;
+  }
+}
+#endif
+
 QVariant 
 QTMWidget::inputMethodQuery (Qt::InputMethodQuery query) const {
   if (is_nil (tmwid) || !surface()) return QWidget::inputMethodQuery (query);
@@ -438,6 +728,18 @@ QTMWidget::inputMethodQuery (Qt::InputMethodQuery query) const {
     }
 #else
     case Qt::ImEnabled : {
+#ifdef Q_OS_MAC
+      // the current key was handled as a shortcut (experimental patches)
+      if (mac_bypass_input_method &&
+          get_user_preference ("use experimental keyboard patches") == "on")
+        return QVariant (false);
+#endif
+#ifdef Q_OS_WIN
+      // the current key was handled as a shortcut (experimental patches)
+      if (win_bypass_input_method &&
+          get_user_preference ("use experimental keyboard patches") == "on")
+        return QVariant (false);
+#endif
       return QVariant (true);
     }
     case Qt::ImCursorRectangle : {
@@ -799,15 +1101,48 @@ QTMWidget::event (QEvent* event) {
 #endif
 
   if (get_user_preference("use experimental keyboard patches") == "on") {
+#ifdef Q_OS_WIN
+    win_ensure_native_filter ();
+#endif
     if (event->type() == QEvent::KeyPress) {
+#ifdef Q_OS_MAC
+      QKeyEvent *ke = static_cast<QKeyEvent*> (event);
+      if (!mac_take_handled_key (ke)) keyPressEvent (ke);
+#endif
+#ifdef Q_OS_WIN
+      QKeyEvent *ke = static_cast<QKeyEvent*> (event);
+      if (!win_take_handled_key (ke)) keyPressEvent (ke);
+#endif
       return true;
     }
+#ifdef Q_OS_MAC
+    if (event->type() == QEvent::KeyRelease) mac_forget_handled_key ();
+#endif
+#ifdef Q_OS_WIN
+    if (event->type() == QEvent::KeyRelease) win_forget_handled_key ();
+#endif
     if (event->type() == QEvent::ShortcutOverride) {
       cout << "ShortcutOverride event caught" << LF;
       QKeyEvent *ke = static_cast<QKeyEvent*> (event);
       QString key_combination = QKeySequence(ke->modifiers() | ke->key()).toString();
       string key_combination_str = from_qstring(key_combination);
       cout << "Experimental keyboard receive: " << key_combination_str << LF;
+#ifdef Q_OS_MAC
+      mac_forget_handled_key ();
+      if (!ke->spontaneous () || !mac_is_shortcut_key (ke)) {
+        event->accept();
+        return true;
+      }
+      mac_remember_handled_key (ke);
+#endif
+#ifdef Q_OS_WIN
+      win_forget_handled_key ();
+      if (!ke->spontaneous () || !win_is_shortcut_key (ke)) {
+        event->accept();
+        return true;
+      }
+      win_remember_handled_key (ke);
+#endif
       keyPressEvent (ke);
       event->accept();
       return true;

@@ -22,6 +22,7 @@
 #include "Cocoa/mac_cocoa.h"
 #include <Carbon/Carbon.h>
 #include <crt_externs.h>
+#include <dlfcn.h>
 #include "HIDRemote.h"
 #undef extend
 
@@ -174,10 +175,41 @@ mac_handler_body (NSEvent *event) {
   }
   return event;
 }
+
+// With the experimental keyboard patches, the keys follow the normal path of
+// Qt, except the Command+Tab combinations: the windows of AppKit keep their
+// key down events (keyboard navigation) and only send the key up events to
+// the views, whereas the macOS look and feel binds some of them (A-C-tab is
+// Command+Option+Tab).  These events are sent directly to the view with the
+// keyboard focus, which handles them like any other key.
+static NSEvent *
+mac_command_tab_handler (NSEvent *event) {
+  if ([event type] == NSKeyDown && [event keyCode] == kVK_Tab &&
+      ([event modifierFlags] & NSCommandKeyMask) != 0 &&
+      get_user_preference ("use experimental keyboard patches") == "on") {
+    NSWindow *window= [event window];
+    NSResponder *view= [window firstResponder];
+    Protocol *qt_window= NSProtocolFromString (@"QNSWindowProtocol");
+    if (window != nil && [view isKindOfClass: [NSView class]] &&
+        (qt_window == nil || [[window class] conformsToProtocol: qt_window])) {
+      [view keyDown: event];
+      return nil;
+    }
+  }
+  return event;
+}
   
 void 
 mac_install_filter () {
   if (get_user_preference("use experimental keyboard patches") == "on") {
+#if NS_BLOCKS_AVAILABLE
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    [NSEvent addLocalMonitorForEventsMatchingMask: NSKeyDownMask
+                                          handler: ^ (NSEvent *event) {
+      return mac_command_tab_handler (event);
+    }];
+    [pool release];
+#endif
     return;
   }
 #if NS_BLOCKS_AVAILABLE
@@ -717,6 +749,88 @@ mac_tooltip_raise () {
   // to Qt should be raised for tool tips to appear right below the arrow.
   CGFloat wanted= mac_arrow_extent () * mac_cursor_scale () + 3;
   return MAX (0, mac_tooltip_cursor_height () - wanted);
+}
+
+/******************************************************************************
+* Characters of the keys in the current keyboard layout
+*
+* The functions of the Text Input Sources API live in the Carbon framework,
+* which TeXmacs does not link: they are looked up at run time (the framework
+* is always loaded by AppKit).
+******************************************************************************/
+
+typedef TISInputSourceRef (*mac_tis_copy_source) ();
+typedef void* (*mac_tis_get_property) (TISInputSourceRef, CFStringRef);
+typedef UInt8 (*mac_lm_get_kbd_type) ();
+
+static bool                 mac_tis_loaded= false;
+static mac_tis_copy_source  mac_tis_copy_layout= NULL;
+static mac_tis_copy_source  mac_tis_copy_ascii_layout= NULL;
+static mac_tis_get_property mac_tis_property= NULL;
+static mac_lm_get_kbd_type  mac_kbd_type= NULL;
+static CFStringRef          mac_tis_layout_data= NULL;
+
+static bool
+mac_tis_load () {
+  if (!mac_tis_loaded) {
+    mac_tis_loaded= true;
+    (void) dlopen ("/System/Library/Frameworks/Carbon.framework/Carbon",
+                   RTLD_LAZY | RTLD_GLOBAL);
+    mac_tis_copy_layout= (mac_tis_copy_source)
+      dlsym (RTLD_DEFAULT, "TISCopyCurrentKeyboardLayoutInputSource");
+    mac_tis_copy_ascii_layout= (mac_tis_copy_source)
+      dlsym (RTLD_DEFAULT, "TISCopyCurrentASCIICapableKeyboardLayoutInputSource");
+    mac_tis_property= (mac_tis_get_property)
+      dlsym (RTLD_DEFAULT, "TISGetInputSourceProperty");
+    mac_kbd_type= (mac_lm_get_kbd_type) dlsym (RTLD_DEFAULT, "LMGetKbdType");
+    CFStringRef* key= (CFStringRef*)
+      dlsym (RTLD_DEFAULT, "kTISPropertyUnicodeKeyLayoutData");
+    if (key != NULL) mac_tis_layout_data= *key;
+  }
+  return mac_tis_copy_layout != NULL && mac_tis_property != NULL &&
+         mac_tis_layout_data != NULL;
+}
+
+static CFDataRef
+mac_layout_data (TISInputSourceRef src) {
+  if (src == NULL) return NULL;
+  return (CFDataRef) mac_tis_property (src, mac_tis_layout_data);
+}
+
+string
+mac_key_character (int keycode, bool shift, bool option, bool command,
+                   bool complete_dead_keys) {
+  if (keycode < 0 || keycode >= 128 || !mac_tis_load ()) return "";
+  TISInputSourceRef src= mac_tis_copy_layout ();
+  if (mac_layout_data (src) == NULL && mac_tis_copy_ascii_layout != NULL) {
+    if (src != NULL) CFRelease (src);
+    src= mac_tis_copy_ascii_layout ();
+  }
+  CFDataRef data= mac_layout_data (src);
+  if (data == NULL) {
+    if (src != NULL) CFRelease (src);
+    return "";
+  }
+  const UCKeyboardLayout* layout=
+    (const UCKeyboardLayout*) CFDataGetBytePtr (data);
+  UInt32 mods= 0;
+  if (shift  ) mods |= shiftKey;
+  if (option ) mods |= optionKey;
+  if (command) mods |= cmdKey;
+  UInt32 kbd_type= mac_kbd_type != NULL ? mac_kbd_type () : 0;
+  UInt32 dead= 0;
+  UniChar buf[8];
+  UniCharCount len= 0;
+  OSStatus status= UCKeyTranslate (layout, (UInt16) keycode, kUCKeyActionDown,
+                                   (mods >> 8) & 0xFF, kbd_type, 0,
+                                   &dead, 8, &len, buf);
+  if (status == noErr && len == 0 && dead != 0 && complete_dead_keys)
+    status= UCKeyTranslate (layout, kVK_Space, kUCKeyActionDown, 0,
+                            kbd_type, 0, &dead, 8, &len, buf);
+  CFRelease (src);
+  if (status != noErr || len == 0) return "";
+  QByteArray utf8= QString ((const QChar*) buf, (int) len).toUtf8 ();
+  return string (utf8.constData (), utf8.size ());
 }
 
 #endif

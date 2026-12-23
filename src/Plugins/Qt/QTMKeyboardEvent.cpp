@@ -16,6 +16,19 @@
 #include "analyze.hpp"
 #include "basic.hpp"
 #include "boot.hpp"
+#include "converter.hpp"
+#ifdef Q_OS_MAC
+#include "MacOS/mac_utilities.h"
+#endif
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #if QT_VERSION < 0x050000
 inline bool inputMethodIsNotAnyTerritory() {
@@ -73,6 +86,13 @@ void QTMKeyboardEvent::patchForMingw() {
     if (DEBUG_QT && DEBUG_KEYBOARD) {
       debug_qt << "assuming it's an AltGr key code" << LF;
     }
+#ifdef Q_OS_WIN
+    if (get_user_preference ("use experimental keyboard patches") == "on") {
+      if ((mEvent.nativeModifiers() & AltLeft) == 0) removeAlt();
+      if ((mEvent.nativeModifiers() & ControlRight) == 0) removeControl();
+      return;
+    }
+#endif
     removeAlt();
     removeControl();
   }
@@ -258,6 +278,172 @@ void QTMKeyboardEvent::computeModifiers() {
 }
     
 
+#ifdef Q_OS_MAC
+/******************************************************************************
+* Command and Control combinations under MacOS (experimental keyboard patches)
+*******************************************************************************
+* The text of the Qt key events does not tell which character was typed in
+* combination with Command or Control: some layouts ignore Shift when Command
+* is pressed (Command+Shift+1 gives "1" with the "U.S. International - PC"
+* layout), dead keys give no text or a spacing accent as key (U+02C6 for
+* Control+Shift+6), and Control+Option+key gives the text of Control+key.
+* The character is therefore computed from the native key code, with the
+* current keyboard layout:
+*   - Shift is applied ("M-!" for Command+Shift+1, "M-Z" for Command+Shift+z),
+*     unless the key gives the same character with and without Shift;
+*   - dead keys give the character typed with "dead key, space" ("C-^");
+*   - like in patchForMac, Option is dropped when it gives an ASCII character
+*     (like "[" with some European layouts); otherwise "A-" is kept and the
+*     character is the one typed without Option ("M-A-]").
+******************************************************************************/
+
+static bool
+mac_is_printable_ascii (string s) {
+  return N(s) == 1 && s[0] > ' ' && s[0] < '\177';
+}
+
+static string
+mac_key_name (string s) {
+  if (mac_is_printable_ascii (s)) return s;
+  string t= utf8_to_cork (s);
+  int n= N(t);
+  if (n >= 2 && t[0] == '<' && t[1] != '#' && t[n-1] == '>') t= t (1, n-1);
+  return t;
+}
+
+bool
+QTMKeyboardEvent::handleMacCommandKey () {
+  if (!isControl () && !isMeta ()) return false;
+  // events without native information (e.g. sent by the native menus)
+  if (mEvent.nativeModifiers () == 0) return false;
+  int code= (int) mEvent.nativeVirtualKey ();
+  bool command= isControl ();
+  if (isAlt ()) {
+    string opt= mac_key_character (code, isShift (), true, false, false);
+    if (mac_is_printable_ascii (opt)) {
+      removeAlt ();
+      removeShift ();
+      mTexmacsKeyCombination= opt;
+      return true;
+    }
+  }
+  string plain= mac_key_character (code, false, false, command, true);
+  if (!mac_is_printable_ascii (plain)) {
+    // non latin layouts usually type latin letters when Command is pressed
+    string latin= mac_key_character (code, false, false, true, true);
+    if (mac_is_printable_ascii (latin)) {
+      plain= latin;
+      command= true;
+    }
+  }
+  if (plain == "") return false;
+  string c= plain;
+  if (isShift ()) {
+    string shifted;
+    if (N(plain) == 1 && is_locase (plain[0]))
+      shifted= string (upcase (plain[0]));
+    else {
+      if (command) shifted= mac_key_character (code, true, false, true, true);
+      if (shifted == "" || shifted == plain)
+        shifted= mac_key_character (code, true, false, false, true);
+    }
+    if (shifted != "" && shifted != plain) {
+      c= shifted;
+      removeShift ();
+    }
+  }
+  mTexmacsKeyCombination= mac_key_name (c);
+  if (DEBUG_QT && DEBUG_KEYBOARD)
+    debug_qt << "mac key " << code << " -> " << mTexmacsKeyCombination << LF;
+  return mTexmacsKeyCombination != "";
+}
+#endif
+
+#ifdef Q_OS_WIN
+/******************************************************************************
+* Ctrl, Alt and Meta combinations under Windows (experimental keyboard patches)
+*******************************************************************************
+* The text of Qt key events does not reliably give the character typed with
+* Ctrl, Alt or Meta: Ctrl+Alt+M gives "M", Ctrl+Alt+= gives "times"/"}" on
+* US-International/AZERTY, Ctrl+* on AZERTY gives U+001C ("\"), and dead keys
+* leave a pending accent in the Windows keyboard state buffer that leaks into
+* the next keystroke.  Translate the native virtual key using ToUnicodeEx
+* with flag 0x4 (do not alter keyboard state); dead keys combined with
+* Ctrl/Alt/Meta are intercepted in QTMWidget.cpp's native event filter before
+* QWindowsKeyMapper can pollute the thread dead-key buffer.
+******************************************************************************/
+
+static QString
+win_translate_vk (UINT vk, UINT scan, bool shift, bool altgr) {
+  BYTE state[256]= { 0 };
+  if (shift) state[VK_SHIFT]= 0x80;
+  if (altgr) {
+    state[VK_CONTROL]= 0x80;
+    state[VK_MENU]= 0x80;
+  }
+  WCHAR buf[8]= { 0 };
+  HKL hkl= GetKeyboardLayout (0);
+  int n= ToUnicodeEx (vk, scan, state, buf, 8, 0x4, hkl);
+  if (n < 0)
+    return QString::fromWCharArray (buf, -n);
+  if (n > 0)
+    return QString::fromWCharArray (buf, n);
+  return QString ();
+}
+
+static string
+win_key_name (const QString& q) {
+  if (q.size () == 1) {
+    unsigned short u= q[0].unicode ();
+    if (u > ' ' && u < 127)
+      return string ((char) u);
+    if (u == 168) return "umlaut";
+    if (u == 180) return "acute";
+    if (u == 0x300) return "grave";
+    if (u == 0x301) return "acute";
+    if (u == 0x302) return "hat";
+    if (u == 0x308) return "umlaut";
+    if (u == 0x33e) return "tilde";
+  }
+  QByteArray buf= q.toUtf8 ();
+  string rr (buf.constData (), buf.size ());
+  string tstr= utf8_to_cork (rr);
+  int len= N (tstr);
+  if (len >= 2 && tstr[0] == '<' && tstr[1] != '#' && tstr[len - 1] == '>')
+    tstr= tstr (1, len - 1);
+  if (tstr == "less") return "<";
+  if (tstr == "gtr") return ">";
+  return tstr;
+}
+
+bool
+QTMKeyboardEvent::handleWinCommandKey () {
+  if (!isControl () && !isAlt () && !isMeta ()) return false;
+  UINT vk= (UINT) mEvent.nativeVirtualKey ();
+  if (vk == 0) return false;
+  UINT scan= (UINT) mEvent.nativeScanCode ();
+  bool altgr= false;
+#ifdef OS_MINGW
+  const quint32 controlAlt= ControlLeft | AltRight;
+  altgr= (mEvent.nativeModifiers () & controlAlt) == controlAlt;
+#endif
+  QString plain= win_translate_vk (vk, scan, false, altgr);
+  if (plain.isEmpty ()) return false;
+  QString c= plain;
+  if (isShift ()) {
+    QString shifted= win_translate_vk (vk, scan, true, altgr);
+    if (!shifted.isEmpty () && shifted != plain) {
+      c= shifted;
+      removeShift ();
+    }
+  }
+  mTexmacsKeyCombination= win_key_name (c);
+  if (DEBUG_QT && DEBUG_KEYBOARD)
+    debug_qt << "win key " << (int) vk << " -> " << mTexmacsKeyCombination << LF;
+  return mTexmacsKeyCombination != "";
+}
+#endif
+
 void QTMKeyboardEvent::handleKeyboardEvent() {
   if (DEBUG_QT && DEBUG_KEYBOARD) {
     printDebugInformations();
@@ -265,7 +451,22 @@ void QTMKeyboardEvent::handleKeyboardEvent() {
 
   patchForMingw();
 
+#ifdef Q_OS_WIN
+  if (get_user_preference ("use experimental keyboard patches") == "on" &&
+      (isControl () || isAlt () || isMeta ()) &&
+      !mKeyboard.keymap ()->contains (mKey) &&
+      handleWinCommandKey ()) {
+    if (mTexmacsKeyCombination == "") return;
+    computeModifiers ();
+    return;
+  }
+#endif
+
   if (!handleQtKeyAny()) {
+#ifdef Q_OS_MAC
+    if (get_user_preference ("use experimental keyboard patches") != "on" ||
+        !handleMacCommandKey ())
+#endif
     handleKeyboardByTexmacs();
   }
 
