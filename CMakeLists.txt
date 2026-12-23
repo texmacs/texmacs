@@ -308,7 +308,6 @@ if (TEXMACS_GUI MATCHES "Qt.*")
   set (QTTEXMACS 1)
   set (CONFIG_GUI "QT")
   set (CONFIG_QT "Qt")
-  set (QT_PLUGIN_DIR "Qt")
 endif ()
 
 ### --------------------------------------------------------------------

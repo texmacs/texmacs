@@ -686,7 +686,6 @@ X11_CFLAGS
 X11_CPP
 X11_CXX
 XMKMF
-QT_PLUGIN_DIR
 QT_LIBS
 QT_LDFLAGS
 QT_LFLAGS
@@ -949,7 +948,6 @@ with_osx
 enable_windows_pbd
 enable_qt
 with_qt_find_method
-enable_qt_new
 with_qt
 with_x
 enable_qtpipes
@@ -1623,7 +1621,6 @@ if test -n "$ac_init_help"; then
                           image handling, ...)
   --enable-windows-pbd    enable windows debug symbols
   --disable-qt            replace Qt by X11 interface
-  --enable-qt-new         Use the new Qt implementation
   --enable-qtpipes        replace UNIX pipes by Qt pipes
   --enable-cocoa          replace X11 by Cocoa interface
   --disable-pdf-renderer  use hummus support for native pdf exports
@@ -27486,17 +27483,6 @@ esac
 fi
 
 
-  # an argument to use the new qt implementation
-  # Check whether --enable-qt-new was given.
-if test ${enable_qt_new+y}
-then :
-  enableval=$enable_qt_new; qt_new=$enableval
-else case e in #(
-  e) qt_new=no ;;
-esac
-fi
-
-
   case $qt_find_method in
     autotroll)
       { printf "%s\n" "$as_me:${as_lineno-$LINENO}: Searching for Qt using autotroll" >&5
@@ -32417,10 +32403,6 @@ printf "%s\n" "#define AC_QT_MAJOR_VERSION $QT_MAJOR" >>confdefs.h
 
   case $QT_MAJOR in
     4)
-      if test $qt_new = yes; then
-         # error and exit if the new qt implementation is requested but qt version is 4
-         as_fn_error $? "The new Qt implementation requires Qt 6.10 or later. Please upgrade your Qt version or disable the new Qt implementation with --disable-qt-new." "$LINENO" 5
-      fi
 
   if [[ "-std=c++0x" =~ $(echo '^-Wl,') ]]
   then CXXFLAGS+=" -std=c++0x"
@@ -32459,10 +32441,6 @@ printf "%s\n" "$as_me: WARNING: Drop duplicate flag -std=c++0x" >&2;}
 
       ;;
     5)
-      if test $qt_new = yes; then
-         # error and exit if the new qt implementation is requested but qt version is 5
-         as_fn_error $? "The new Qt implementation requires Qt 6.10 or later. Please upgrade your Qt version or disable the new Qt implementation with --disable-qt-new." "$LINENO" 5
-      fi
 
   if [[ "-std=c++11" =~ $(echo '^-Wl,') ]]
   then QT_CXXFLAGS+=" -std=c++11"
@@ -32501,13 +32479,6 @@ printf "%s\n" "$as_me: WARNING: Drop duplicate flag -std=c++11" >&2;}
 
       ;;
     6)
-      if test $qt_new = yes; then
-        QT_MINOR=${QT_VERSION#*.}
-        QT_MINOR=${QT_MINOR%%.*}
-        if test $QT_MINOR -lt 10; then
-          as_fn_error $? "The new Qt implementation requires Qt 6.10 or later. Please upgrade your Qt version or disable the new Qt implementation with --disable-qt-new." "$LINENO" 5
-        fi
-      fi
 
   if [[ "-std=c++17" =~ $(echo '^-Wl,') ]]
   then QT_CXXFLAGS+=" -std=c++17"
@@ -32547,21 +32518,14 @@ printf "%s\n" "$as_me: WARNING: Drop duplicate flag -std=c++17" >&2;}
       ;;
   esac
 
-  if test $qt_new = yes; then
-    QT_PLUGIN_DIR=Qt6
-  else
-    QT_PLUGIN_DIR=Qt
-  fi
+  # add Plugins/Qt from TeXmacs source tree to the C++ include path
 
-
-  # add Plugins/QT_PLUGIN_DIR from TeXmacs source tree to the C++ include path
-
-  if [[ "-IPlugins/$QT_PLUGIN_DIR" =~ $(echo '^-Wl,') ]]
-  then QT_CXXFLAGS+=" -IPlugins/$QT_PLUGIN_DIR"
-  elif [[ "-IPlugins/$QT_PLUGIN_DIR" =~ $(echo '^-l') ]]
+  if [[ "-IPlugins/Qt" =~ $(echo '^-Wl,') ]]
+  then QT_CXXFLAGS+=" -IPlugins/Qt"
+  elif [[ "-IPlugins/Qt" =~ $(echo '^-l') ]]
   then
   unset STRIP_ALL_ARGS_list
-  for STRIP_ALL_ARGS_arg in "-IPlugins/$QT_PLUGIN_DIR"
+  for STRIP_ALL_ARGS_arg in "-IPlugins/Qt"
   do  while [[ $QT_CXXFLAGS != $STRIP_ALL_ARGS_list ]]
       do STRIP_ALL_ARGS_list=$QT_CXXFLAGS
 
@@ -32582,12 +32546,12 @@ printf "%s\n" "$as_me: WARNING: Drop duplicate flag -std=c++17" >&2;}
   done
   unset ${!STRIP_ALL_ARGS_*}
 
-       QT_CXXFLAGS+=" -IPlugins/$QT_PLUGIN_DIR"
+       QT_CXXFLAGS+=" -IPlugins/Qt"
   else
-    if printf '%s\n' " $QT_CXXFLAGS " | grep -F -q " -IPlugins/$QT_PLUGIN_DIR "
-    then { printf "%s\n" "$as_me:${as_lineno-$LINENO}: WARNING: Drop duplicate flag -IPlugins/$QT_PLUGIN_DIR" >&5
-printf "%s\n" "$as_me: WARNING: Drop duplicate flag -IPlugins/$QT_PLUGIN_DIR" >&2;}
-    else QT_CXXFLAGS+=" -IPlugins/$QT_PLUGIN_DIR"
+    if printf '%s\n' " $QT_CXXFLAGS " | grep -F -q " -IPlugins/Qt "
+    then { printf "%s\n" "$as_me:${as_lineno-$LINENO}: WARNING: Drop duplicate flag -IPlugins/Qt" >&5
+printf "%s\n" "$as_me: WARNING: Drop duplicate flag -IPlugins/Qt" >&2;}
+    else QT_CXXFLAGS+=" -IPlugins/Qt"
     fi
   fi
 
